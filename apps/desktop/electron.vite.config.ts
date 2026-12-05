@@ -30,6 +30,8 @@ export default defineConfig({
     plugins: [vue()],
     // elkjs (EPL-2.0, ~2,6 Mo) remplacé par un module qui signale la disposition indisponible.
     resolve: { alias: { 'elkjs/lib/elk.bundled.js': resolve(__dirname, 'src/renderer/src/lib/stubs/elk.ts') } },
+    // Workers en modules : leurs imports dynamiques (grammaires de coloration) restent des fichiers chargés à la demande.
+    worker: { format: 'es' },
     build: {
       rollupOptions: { input: resolve(__dirname, 'src/renderer/index.html') },
       chunkSizeWarningLimit: 2000,

@@ -89,8 +89,8 @@ Un ✅ signifie que l'action est réellement exécutée par le moteur et couvert
 | R-09 | Badges de fichiers vérifiés (existence, ligne, type) | ✅ | ⬜ | ⬜ | T4 | Chemins cités vérifiés sur le disque dans la portée de la conversation (`chemin:ligne`, `#L12`) ; clic = aperçu dans le panneau (test + parcours visuel). |
 | R-10 | Réflexion : affichage Aucun / Réduit / Détaillé | ✅ | ✅ | ⬜ | T2 | Réglage distinct du niveau demandé. |
 | R-11 | Chronologie réflexion/outils/réponses | ✅ | ✅ | ⬜ | T2 | Réflexion, texte, appels d’outils et réponses aux questions dans l’ordre d’arrivée ; les tours successifs restent dans une même réponse. |
-| R-12 | Défilement : suivi auto, suspension, position conservée | 🟡 | ➖ | ➖ | T1 | Suivi, suspension (molette/clavier), reprise en bas, sans polling ; test automatisé à ajouter. |
-| R-13 | Virtualisation des longues conversations | 🟡 | ➖ | ➖ | T2 | `content-visibility` + fenêtre de 80 messages chargée à la demande, position conservée ; mesure sur très longue conversation à faire. |
+| R-12 | Défilement : suivi auto, suspension, position conservée | 🟡 | ➖ | ➖ | T1 | Suivi, suspension (molette/clavier), reprise en bas, sans polling ni mesure forcée ; ancrage du navigateur actif pendant la lecture plus haut ; test automatisé à ajouter. |
+| R-13 | Virtualisation des longues conversations | 🟡 | ➖ | ➖ | T2 | `content-visibility` + fenêtre de 30 messages, blocs précédents de 15 chargés en remontant et libérés au retour en bas ; cartes d’outils créées à l’ouverture du bloc et par blocs de 40 ; position conservée. Mesuré sur une conversation de 2 550 appels d’outils (`npm run perf`, voir PERFORMANCE.md). |
 
 ## 6. Fournisseurs et modèles
 

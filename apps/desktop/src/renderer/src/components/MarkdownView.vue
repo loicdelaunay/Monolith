@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { fileMenu } from '../lib/file-menu.ts';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import type { Id } from '@monolith/contracts';
 import { api, host } from '../api.ts';
 import { highlightVersion, renderBlock, splitBlocks } from '../lib/markdown.ts';
+import { vBlockHtml } from '../lib/block-html.ts';
 import { decorateFileBadges, reloadWidget, renderMermaid, renderWidgets } from '../lib/rich-render.ts';
 import { store } from '../stores/app.ts';
 import { uiState } from '../ui-state.ts';
@@ -16,9 +17,44 @@ const root = ref<HTMLElement | null>(null);
  * Un élément par bloc : pendant le streaming, seul le dernier bloc change de HTML ;
  * les blocs terminés ne sont pas retouchés (sélection et position conservées).
  */
+/**
+ * Texte rendu : celui du message. Pendant l'écriture d'un très long bloc (code de plusieurs centaines
+ * de lignes), le bloc entier est réinséré à chaque mise à jour : il n'est alors repris que quelques
+ * fois par seconde, à une cadence proportionnelle à sa taille, pour que l'interface reste réactive.
+ */
+const shownText = shallowRef(props.text);
+let tailLength = 0;
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+  () => [props.text, props.streaming] as const,
+  ([text, streaming]) => {
+    const wait = streaming && tailLength > 4000 ? Math.min(500, Math.round(tailLength / 100)) : 0;
+    if (!wait) {
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = null;
+      shownText.value = text;
+    } else if (!syncTimer) {
+      syncTimer = setTimeout(() => {
+        syncTimer = null;
+        shownText.value = props.text;
+      }, wait);
+    }
+  },
+);
+onBeforeUnmount(() => {
+  if (syncTimer) clearTimeout(syncTimer);
+});
+
+let rendered: string[] = [];
 const blocks = computed(() => {
   void highlightVersion.value;
-  return splitBlocks(props.text).map(renderBlock);
+  const raw = splitBlocks(shownText.value);
+  tailLength = raw.at(-1)?.length ?? 0;
+  // Dernier bloc d'une réponse en cours : recalculé à chaque fragment, jamais gardé en mémoire.
+  const next = raw.map((block, i) => renderBlock(block, !!props.streaming && i === raw.length - 1));
+  // Rien n'a changé (coloration arrivée pour un autre message) : même liste, aucun rendu ni enrichissement relancé.
+  if (next.length === rendered.length && next.every((html, i) => html === rendered[i])) return rendered;
+  return (rendered = next);
 });
 
 // Enrichissements après rendu : diagrammes (différés pendant le streaming) et badges de fichiers.
@@ -180,7 +216,7 @@ async function onClick(e: MouseEvent) {
 
 <template>
   <div ref="root" class="mh-md" :class="{ 'mh-code-lines': store.settings?.chat.codeLineNumbers, streaming, 'widget-live': uiState.liveCode }" @scroll.capture="onLiveScroll" @click="onClick" @contextmenu="onContextMenu" @keydown.shift.f10="onContextMenu" @dblclick="onDblClick">
-    <div v-for="(html, i) in blocks" :key="i" class="mh-md-block" v-html="html" />
+    <div v-for="(html, i) in blocks" :key="i" v-block-html="html" class="mh-md-block" />
   </div>
 </template>
 

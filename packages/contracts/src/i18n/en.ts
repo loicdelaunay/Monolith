@@ -192,6 +192,7 @@ export const en: Messages = {
     reasoningParameter: 'parameter {parameter}',
     reasoningFallback: 'fallback: {reason}',
     showEarlier: 'Show earlier messages ({count})',
+    showEarlierSteps: 'Show earlier steps ({count})',
     compactedAuto: 'Context automatically compacted here ({date}) — show summary',
     compactedManual: 'Context compacted here ({date}) — show summary',
     compactingNow: 'Compacting context before sending…',

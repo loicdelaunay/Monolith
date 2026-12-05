@@ -49,17 +49,64 @@ export function messagesOf(conversationId: Id) {
 
 export const activeConversation = computed(() => (store.activeId !== null ? (store.conversations.get(store.activeId) ?? null) : null));
 
+/**
+ * Index des conversations (par projet et par conversation parente), calculé une fois par changement
+ * de structure. La barre latérale interroge cet index pour chaque ligne : sans lui, chaque ligne
+ * parcourait toutes les conversations à chaque événement du moteur.
+ * Les listes inchangées sont réutilisées telles quelles : les lignes concernées ne se redessinent pas.
+ */
+interface ConversationIndex {
+  roots: Map<Id | null, Conversation[]>;
+  activeRoots: Map<Id | null, Conversation[]>;
+  children: Map<Id, Conversation[]>;
+}
+const NONE: Conversation[] = [];
+let previousIndex: ConversationIndex | null = null;
+function stable<K>(next: Map<K, Conversation[]>, previous: Map<K, Conversation[]> | undefined): Map<K, Conversation[]> {
+  if (!previous) return next;
+  for (const [key, list] of next) {
+    const old = previous.get(key);
+    if (old && old.length === list.length && old.every((c, i) => c === list[i])) next.set(key, old);
+  }
+  return next;
+}
+const conversationIndex = computed<ConversationIndex>(() => {
+  const roots = new Map<Id | null, Conversation[]>();
+  const children = new Map<Id, Conversation[]>();
+  const add = <K>(map: Map<K, Conversation[]>, key: K, c: Conversation) => {
+    const list = map.get(key);
+    if (list) list.push(c);
+    else map.set(key, [c]);
+  };
+  for (const c of store.conversations.values()) {
+    if (c.parentId === null) add(roots, c.projectId, c);
+    else add(children, c.parentId, c);
+  }
+  const activeRoots = new Map<Id | null, Conversation[]>();
+  for (const [key, list] of roots) {
+    list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.sortOrder - b.sortOrder || b.id - a.id);
+    activeRoots.set(key, list.filter((c) => !c.archived));
+  }
+  for (const list of children.values()) list.sort((a, b) => a.id - b.id);
+  previousIndex = { roots: stable(roots, previousIndex?.roots), activeRoots: stable(activeRoots, previousIndex?.activeRoots), children: stable(children, previousIndex?.children) };
+  return previousIndex;
+});
+
+/** Conversations d'un projet (hors sous-agents), dans l'ordre de la barre latérale. Liste partagée : ne pas la modifier. */
 export function conversationsIn(projectId: Id | null, includeArchived: boolean): Conversation[] {
-  return [...store.conversations.values()]
-    .filter((c) => c.projectId === projectId && c.parentId === null && (includeArchived || !c.archived))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.sortOrder - b.sortOrder || b.id - a.id);
+  const index = conversationIndex.value;
+  return (includeArchived ? index.roots : index.activeRoots).get(projectId) ?? NONE;
 }
 
-/** Sous-conversations des agents délégués par une conversation, dans l'ordre de création. */
 /** Ce qui attend l'utilisateur dans cette conversation ou l'un de ses sous-agents. */
 export function attentionOf(id: Id): ConversationAttention | null {
   const own = store.conversations.get(id)?.attention ?? null;
-  return own ?? subagentsOf(id).map((c) => attentionOf(c.id)).find((a) => a) ?? null;
+  if (own) return own;
+  for (const c of subagentsOf(id)) {
+    const a = attentionOf(c.id);
+    if (a) return a;
+  }
+  return null;
 }
 
 /** Attentes qui arrêtent le modèle tant que l'utilisateur n'a pas répondu (des propositions ne l'arrêtent pas). */
@@ -73,8 +120,9 @@ export function progressing(id: Id): boolean {
   return running.length === 0 || running.some((s) => progressing(s.id));
 }
 
+/** Sous-conversations des agents délégués par une conversation, dans l'ordre de création. Liste partagée : ne pas la modifier. */
 export function subagentsOf(parentId: Id): Conversation[] {
-  return [...store.conversations.values()].filter((c) => c.parentId === parentId).sort((a, b) => a.id - b.id);
+  return conversationIndex.value.children.get(parentId) ?? NONE;
 }
 
 export async function loadMessages(conversationId: Id): Promise<void> {
@@ -96,9 +144,40 @@ export async function loadMessages(conversationId: Id): Promise<void> {
   }
 }
 
+/**
+ * Messages gardés en mémoire : la conversation affichée, celles qui travaillent et les dernières
+ * ouvertes. Les autres sont libérées (elles sont relues à l'ouverture) : une longue session où l'on
+ * passe par des dizaines de longues conversations ne garde pas tous leurs messages en mémoire.
+ */
+const KEEP_RECENT = 6;
+const recent: Id[] = [];
+function releaseMessages(): void {
+  for (const id of [...messageCache.keys()]) {
+    if (id === store.activeId || recent.includes(id) || store.conversations.get(id)?.generating) continue;
+    messageCache.delete(id);
+  }
+}
+
 export async function openConversation(id: Id | null): Promise<void> {
   store.activeId = id;
-  if (id !== null) await loadMessages(id);
+  if (id === null) return;
+  const at = recent.indexOf(id);
+  if (at !== -1) recent.splice(at, 1);
+  recent.unshift(id);
+  recent.length = Math.min(recent.length, KEEP_RECENT);
+  releaseMessages();
+  await loadMessages(id);
+}
+
+/** Copie dans `target` les champs de `next` qui ont changé (les objets identiques en contenu sont conservés). */
+function mergeInto<T extends object>(target: T, next: T): void {
+  for (const key of Object.keys(next) as (keyof T)[]) {
+    const a = target[key];
+    const b = next[key];
+    if (a === b) continue;
+    if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null && JSON.stringify(a) === JSON.stringify(b)) continue;
+    target[key] = b;
+  }
 }
 
 function applyDelta(message: Message, d: MessageDelta): void {
@@ -133,7 +212,11 @@ function wireEvents(): void {
   api.on('projects.changed', ({ projects }) => (store.projects = projects));
   api.on('providers.changed', ({ providers }) => (store.providers = providers));
   api.on('conversation.changed', ({ conversation }) => {
-    store.conversations.set(conversation.id, conversation);
+    // Mise à jour en place : seuls les champs réellement modifiés réveillent l'interface (une conversation
+    // qui travaille est signalée à chaque message ; la remplacer redessinait toute la barre latérale).
+    const current = store.conversations.get(conversation.id);
+    if (current) mergeInto(current, conversation);
+    else store.conversations.set(conversation.id, conversation);
   });
   api.on('conversation.deleted', ({ id }) => {
     store.conversations.delete(id);

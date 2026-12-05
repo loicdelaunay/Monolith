@@ -190,6 +190,7 @@ export const fr = {
     reasoningParameter: 'paramètre {parameter}',
     reasoningFallback: 'repli : {reason}',
     showEarlier: 'Afficher les messages précédents ({count})',
+    showEarlierSteps: 'Afficher les étapes précédentes ({count})',
     compactedAuto: 'Contexte compacté automatiquement ici ({date}) — afficher le résumé',
     compactedManual: 'Contexte compacté ici ({date}) — afficher le résumé',
     compactingNow: 'Compactage du contexte avant l’envoi…',

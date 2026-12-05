@@ -2,6 +2,15 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Longues conversations fluides** : l'interface ne se fige plus quand une conversation d'agent devient très longue ou que plusieurs conversations génèrent en même temps. Sur une conversation de 60 échanges et 2 550 appels d'outils, avec 400 conversations dans la barre latérale et 6 générations simultanées : ouverture en 0,2 s au lieu de 1,5 s, changement de conversation en 0,15 s au lieu de 0,75 s, plus aucun blocage pendant la génération, mémoire de l'interface divisée par quatre.
+- **Chargement par blocs** : le chat affiche les 30 derniers messages et charge les précédents par blocs de 15 en remontant ; revenu en bas, les blocs chargés sont libérés. Les cartes d'outils d'un bloc « réflexion et outils » ne sont créées qu'à son ouverture, les plus récentes d'abord, avec **Afficher les étapes précédentes** pour remonter.
+- **Coloration du code hors du thread d'interface** : elle est calculée dans un fil d'exécution séparé (Web Worker). Le code s'affiche tout de suite, les couleurs suivent. Un long bloc de code en cours d'écriture ne bloque plus l'affichage (60 images par seconde au lieu de 8 sur un bloc de plusieurs centaines de lignes) : seules ses nouvelles lignes sont insérées.
+- **Lecture stable en remontant** : le texte lu ne saute plus quand un message plus ancien s'affiche au-dessus.
+- **Suivi de la réponse** : le chat ne cesse plus de suivre la réponse en cours quand d'anciens messages sortent de l'affichage après un envoi.
+- **Barre latérale** : l'état des conversations n'est plus recalculé pour chaque ligne à chaque événement du moteur.
+
 ## 3.0.0-alpha.38 — 2026-11-26
 
 - **Erreur 500 au-delà de quelques images** (serveurs locaux, passerelles) : quand le serveur échoue sans explication alors que plusieurs images partent, Monolith refait un dernier essai avec la moitié des images, les plus récentes. Si la réponse arrive, la limite est retenue pour ce modèle ; sinon l'erreur s'affiche en précisant que le nombre d'images n'y changeait rien. Un refus qui annonce sa limite (« At most 5 images ») est aussi reconnu quand il arrive en erreur 500.

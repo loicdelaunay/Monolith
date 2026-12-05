@@ -1,6 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import { ref } from 'vue';
-import type { HighlighterCore } from 'shiki/core';
+import type { HighlightReply, HighlightRequest } from './highlight.worker.ts';
 import { i18n } from '../i18n.ts';
 
 /**
@@ -144,13 +144,8 @@ md.renderer.rules.code_block = (tokens, idx) => renderCode(tokens[idx]!.content,
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-/** Incrémenté quand une grammaire de coloration devient disponible : invalide le cache. */
+/** Incrémenté quand une coloration arrive ou qu'un réglage de rendu change : les vues recalculent leurs blocs. */
 export const highlightVersion = ref(0);
-let highlighter: HighlighterCore | null = null;
-let highlighterLoading: Promise<HighlighterCore> | null = null;
-const loadedLangs = new Set<string>();
-const loadingLangs = new Set<string>();
-const unknownLangs = new Set<string>();
 let darkCode = false;
 
 export function setCodeTheme(dark: boolean): void {
@@ -160,61 +155,146 @@ export function setCodeTheme(dark: boolean): void {
   highlightVersion.value++;
 }
 
-async function getHighlighter(): Promise<HighlighterCore> {
-  highlighterLoading ??= (async () => {
-    const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark] = await Promise.all([
-      import('shiki/core'),
-      import('shiki/engine/javascript'),
-      import('shiki/themes/github-light.mjs'),
-      import('shiki/themes/github-dark-default.mjs'),
-    ]);
-    highlighter = await createHighlighterCore({ themes: [light.default, dark.default], langs: [], engine: createJavaScriptRegexEngine() });
-    return highlighter;
-  })();
-  return highlighterLoading;
-}
-
 const ALIASES: Record<string, string> = { js: 'javascript', ts: 'typescript', py: 'python', sh: 'bash', shell: 'bash', zsh: 'bash', ps1: 'powershell', ps: 'powershell', yml: 'yaml', md: 'markdown', 'c++': 'cpp', cs: 'csharp', rs: 'rust', kt: 'kotlin', rb: 'ruby', vue: 'vue', html: 'html', widget: 'html', jsonc: 'jsonc' };
-
-async function ensureLang(lang: string): Promise<void> {
-  if (loadedLangs.has(lang) || loadingLangs.has(lang) || unknownLangs.has(lang)) return;
-  loadingLangs.add(lang);
-  try {
-    const [{ bundledLanguages }, h] = await Promise.all([import('shiki/langs'), getHighlighter()]);
-    const loader = (bundledLanguages as Record<string, unknown>)[lang] as (() => Promise<{ default: unknown }>) | undefined;
-    if (!loader) {
-      unknownLangs.add(lang);
-      return;
-    }
-    await h.loadLanguage((await loader()).default as never);
-    loadedLangs.add(lang);
-    clearCache();
-    highlightVersion.value++;
-  } catch {
-    unknownLangs.add(lang);
-  } finally {
-    loadingLangs.delete(lang);
-  }
-}
 
 export function normalizeLang(lang: string): string {
   return ALIASES[lang] ?? lang;
 }
 
+// ---------- Coloration syntaxique : calculée dans un Web Worker (highlight.worker.ts) ----------
+// Le code s'affiche tout de suite sans couleurs ; la version colorée le remplace à sa réception.
+// Rien de l'analyse ne s'exécute sur le thread d'interface.
+interface Highlighted {
+  lang: string;
+  dark: boolean;
+  code: string;
+  html: string;
+  /** HTML ligne par ligne, découpé à la première réutilisation partielle. */
+  lines?: { head: string; tail: string; rows: string[] } | null;
+}
+const highlighted = new Map<string, Highlighted>();
+let highlightedSize = 0;
+/** Mémoire des colorations (caractères de code et de HTML) ; les plus anciennes sortent d'abord. */
+const HIGHLIGHT_BUDGET = 8_000_000;
+/** Au-delà, le bloc reste sans couleurs : son HTML coloré pèserait plus lourd à afficher qu'il n'aide à lire. */
+const HIGHLIGHT_MAX = 300_000;
+const unknownLangs = new Set<string>();
+/** Demandes envoyées : blocs Markdown à refaire à la réception. */
+const requests = new Map<number, { key: string; code: string; lang: string; dark: boolean }>();
+const waiting = new Map<string, Set<string>>();
+let worker: Worker | null | undefined;
+let requestId = 0;
+let currentBlock: string | null = null;
+let refreshing = false;
+
+const highlightKey = (code: string, lang: string, dark: boolean) => `${dark ? 'd' : 'l'}\u0000${lang}\u0000${code}`;
+
+function getWorker(): Worker | null {
+  if (worker !== undefined) return worker;
+  if (typeof Worker === 'undefined') return (worker = null);
+  try {
+    worker = new Worker(new URL('./highlight.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e: MessageEvent<HighlightReply>) => onHighlighted(e.data);
+    // Worker indisponible : le code reste lisible, sans couleurs.
+    worker.onerror = () => {
+      worker = null;
+      requests.clear();
+      waiting.clear();
+    };
+  } catch {
+    worker = null;
+  }
+  return worker;
+}
+
+function requestHighlight(key: string, code: string, lang: string, dark: boolean): void {
+  let blocks = waiting.get(key);
+  if (!blocks) {
+    const w = getWorker();
+    if (!w) return;
+    blocks = new Set();
+    waiting.set(key, blocks);
+    const id = ++requestId;
+    requests.set(id, { key, code, lang, dark });
+    w.postMessage({ id, code, lang, dark } satisfies HighlightRequest);
+  }
+  if (currentBlock !== null) blocks.add(currentBlock);
+}
+
+function forget(key: string): void {
+  const old = highlighted.get(key);
+  if (!old) return;
+  highlightedSize -= old.code.length + old.html.length;
+  highlighted.delete(key);
+}
+
+function onHighlighted(reply: HighlightReply): void {
+  const request = requests.get(reply.id);
+  if (!request) return;
+  requests.delete(reply.id);
+  const blocks = waiting.get(request.key);
+  waiting.delete(request.key);
+  if (reply.unknown) unknownLangs.add(request.lang);
+  if (reply.html === null) return;
+  // Bloc en cours d'écriture : cette version remplace les versions plus courtes du même code.
+  for (const [key, old] of highlighted) {
+    if (old.lang === request.lang && old.dark === request.dark && old.code.length < request.code.length && request.code.startsWith(old.code)) forget(key);
+  }
+  forget(request.key);
+  highlighted.set(request.key, { lang: request.lang, dark: request.dark, code: request.code, html: reply.html });
+  highlightedSize += request.code.length + reply.html.length;
+  while (highlightedSize > HIGHLIGHT_BUDGET && highlighted.size > 1) forget(highlighted.keys().next().value!);
+  for (const block of blocks ?? []) cache.delete(block);
+  // Les réponses arrivent en rafale à l'ouverture d'une conversation : un seul recalcul par image.
+  if (refreshing) return;
+  refreshing = true;
+  const flush = () => {
+    refreshing = false;
+    highlightVersion.value++;
+  };
+  if (typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && document.visibilityState === 'visible') requestAnimationFrame(flush);
+  else setTimeout(flush, 30);
+}
+
+const plainLine = (line: string) => `<span class="line">${escapeHtml(line)}</span>`;
+
+/**
+ * Bloc en cours d'écriture : la dernière version colorée du même code sert pour les lignes déjà
+ * analysées ; seules les nouvelles lignes restent sans couleurs jusqu'à la réponse suivante.
+ */
+function partialHighlight(code: string, lang: string, dark: boolean): string | null {
+  let best: Highlighted | null = null;
+  for (const h of highlighted.values()) {
+    if (h.lang === lang && h.dark === dark && h.code.length > (best?.code.length ?? 0) && h.code.length < code.length && code.startsWith(h.code)) best = h;
+  }
+  if (!best) return null;
+  if (best.lines === undefined) {
+    const open = best.html.indexOf('<code>');
+    const close = best.html.lastIndexOf('</code>');
+    const rows = open === -1 || close === -1 ? [] : best.html.slice(open + 6, close).split('\n');
+    best.lines = rows.length === best.code.split('\n').length ? { head: best.html.slice(0, open + 6), tail: best.html.slice(close), rows } : null;
+  }
+  if (!best.lines) return null;
+  // La dernière ligne colorée était peut-être incomplète : elle est reprise telle qu'elle est maintenant.
+  const keep = best.lines.rows.length - 1;
+  if (keep <= 0) return null;
+  return best.lines.head + [...best.lines.rows.slice(0, keep), ...code.split('\n').slice(keep).map(plainLine)].join('\n') + best.lines.tail;
+}
+
 function renderCode(code: string, rawLang: string): string {
   const lang = normalizeLang(rawLang);
   const label = escapeHtml(rawLang || 'texte');
+  const source = code.replace(/\n$/, '');
   let body: string | null = null;
-  if (lang && highlighter && loadedLangs.has(lang)) {
-    try {
-      body = highlighter.codeToHtml(code.replace(/\n$/, ''), { lang, theme: darkCode ? 'github-dark-default' : 'github-light' });
-    } catch {
-      body = null;
+  if (lang && lang !== 'text' && lang !== 'plaintext' && !unknownLangs.has(lang) && source.length <= HIGHLIGHT_MAX) {
+    const key = highlightKey(source, lang, darkCode);
+    body = highlighted.get(key)?.html ?? null;
+    if (!body) {
+      requestHighlight(key, source, lang, darkCode);
+      body = partialHighlight(source, lang, darkCode);
     }
-  } else if (lang && lang !== 'text' && lang !== 'plaintext') {
-    void ensureLang(lang);
   }
-  if (!body) body = `<pre class="shiki"><code>${escapeHtml(code.replace(/\n$/, '')).replace(/^/gm, '<span class="line">').replace(/$/gm, '</span>')}</code></pre>`;
+  if (!body) body = `<pre class="shiki"><code>${source.split('\n').map(plainLine).join('\n')}</code></pre>`;
   const previewable = renderOptions.htmlPreview && (lang === 'html' || lang === 'svg' || (lang === 'xml' && /^\s*<svg[\s>]/.test(code)));
   const preview = previewable ? `<button type="button" class="mh-copy" data-preview="${lang === 'html' ? 'html' : 'svg'}" aria-label="Aperçu"><i class="pi pi-eye"></i></button>` : '';
   return `<div class="mh-code" data-lang="${label}"><div class="mh-code-head"><span>${label}</span>${preview}<button type="button" class="mh-copy" data-copy="1" aria-label="Copier le code"><i class="pi pi-copy"></i></button></div>${body}</div>`;
@@ -225,10 +305,20 @@ function clearCache() {
   cache.clear();
 }
 
-export function renderBlock(block: string): string {
+/**
+ * Rendu d'un bloc. `volatile` : bloc encore en cours d'écriture, recalculé à chaque fragment reçu ;
+ * ses versions successives ne sont pas gardées en mémoire.
+ */
+export function renderBlock(block: string, volatile = false): string {
   let html = cache.get(block);
   if (html === undefined) {
-    html = md.render(block, { lines: block.split('\n') });
+    currentBlock = block;
+    try {
+      html = md.render(block, { lines: block.split('\n') });
+    } finally {
+      currentBlock = null;
+    }
+    if (volatile) return html;
     if (cache.size > 800) cache.delete(cache.keys().next().value!);
     cache.set(block, html);
   }
@@ -286,5 +376,5 @@ export function fenced(text: string, lang: string): string {
 }
 
 export function renderMarkdown(text: string): string {
-  return splitBlocks(text).map(renderBlock).join('');
+  return splitBlocks(text).map((block) => renderBlock(block)).join('');
 }

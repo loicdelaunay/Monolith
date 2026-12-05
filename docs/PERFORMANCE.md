@@ -1,6 +1,25 @@
 # Mesures de performances
 
-Chaque mesure indique ses conditions. Elles décrivent la configuration de référence, pas une garantie sur tous les systèmes. Protocole reproductible : `npm run build` puis `npm run quality` (voir plus bas).
+Chaque mesure indique ses conditions. Elles décrivent la configuration de référence, pas une garantie sur tous les systèmes. Protocole reproductible : `npm run build` puis `npm run quality` ou `npm run perf` (voir plus bas).
+
+## 2026-12-05 — longues conversations d'agent, protocole `npm run perf`
+
+Conditions : conteneur Linux (Electron 44.9.3 sous Xvfb, rendu logiciel), bundles de production (`npm run build`), profil isolé créé par `scripts/seed-perf.ts` : une conversation d'agent de 60 échanges et 2 550 appels d'outils (réflexion, outils, Markdown avec code), 400 conversations dans la barre latérale, 6 conversations en génération simultanée sur un faux fournisseur local (900 caractères par seconde chacune). Fenêtre 1280 × 820. Une « tâche longue » est un blocage du thread d'interface de plus de 50 ms. Les valeurs absolues dépendent de la machine : c'est l'écart avant/après, mesuré avec le même script, qui compte.
+
+| Mesure | Avant (3.0.0-alpha.38) | Après |
+| --- | --- | --- |
+| Ouverture de la conversation (clic → messages affichés) | 1 481 ms, pire blocage 1 226 ms | 218 ms, pire blocage 82 ms |
+| Nœuds DOM après ouverture | 36 697 | 10 795 |
+| Tas JavaScript de l'interface | 125 Mo | 30 Mo |
+| Remontée dans la conversation (chargement des messages précédents) | 1 blocage de 1 074 ms | 2 blocages, pire 67 ms |
+| Tour d'agent en direct (120 outils), 6 conversations en génération | 7 tâches longues, 747 ms bloqués, retard max 508 ms | 0 tâche longue, retard max 25 ms |
+| Long bloc de code en cours d'écriture (`PERF_TOOL_ROUNDS=0 PERF_ANSWER=code`) | 8 images/s, 102 tâches longues, retard max 5,3 s | 60 images/s, 0 tâche longue |
+| Changement de conversation pendant la génération | 753 ms, blocage 373 ms | 149 ms, blocage 64 ms |
+| Réflexion affichée dépliée (`PERF_DISPLAY=expanded`) : ouverture | 1 465 ms | 279 ms |
+
+Ce qui a changé : les cartes d'outils ne sont créées qu'à l'ouverture de leur bloc et à l'approche de l'écran ; le suivi du défilement ne force plus de calcul de mise en page ; la barre latérale lit un index des conversations au lieu de les parcourir toutes pour chaque ligne ; la coloration syntaxique est calculée dans un Web Worker ; un bloc de code en cours d'écriture ne reçoit que ses nouvelles lignes.
+
+Limites : une seule configuration, sans carte graphique ; faux fournisseur à débit constant ; le moteur (processus séparé) et le processus principal ne sont pas mesurés ; `messages.list` renvoie encore tous les messages d'une conversation à l'ouverture (seul leur affichage est fait par blocs).
 
 ## 2026-10-27 — 3.0.0-alpha.12, protocole `npm run quality`
 

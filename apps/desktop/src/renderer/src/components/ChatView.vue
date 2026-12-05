@@ -35,23 +35,60 @@ const content = ref<HTMLElement | null>(null);
 const { following, scrollToBottom } = useFollowScroll(scroller, content);
 const noProvider = computed(() => store.providers.length === 0);
 
-// ---------- Fenêtre de rendu : les longues conversations chargent les messages anciens à la demande ----------
-const WINDOW = 80;
-const visibleCount = ref(WINDOW);
+// ---------- Fenêtre de rendu : les messages sont affichés par blocs, les plus récents d'abord ----------
+// Les blocs précédents se chargent en remontant ; revenu en bas, on retrouve la fenêtre de départ :
+// le nombre d'éléments affichés ne dépend pas de la longueur de la conversation.
+const BLOCK = 30;
+/** Blocs précédents : plus petits, chacun se monte en une fraction d'image pendant le défilement. */
+const EARLIER = 15;
+const visibleCount = ref(BLOCK);
 const shown = computed(() => messages.value.slice(-visibleCount.value));
 const hiddenCount = computed(() => Math.max(0, messages.value.length - visibleCount.value));
+let loadingEarlier = false;
+/** Premier message à l'écran : repère pour garder la lecture en place quand du contenu s'ajoute au-dessus. */
+function firstVisible(el: HTMLElement): HTMLElement | null {
+  const top = el.getBoundingClientRect().top;
+  for (const child of content.value?.children ?? []) if (child.getBoundingClientRect().bottom > top) return child as HTMLElement;
+  return null;
+}
 async function showEarlier() {
   const el = scroller.value;
-  const before = el?.scrollHeight ?? 0;
-  visibleCount.value += WINDOW;
+  if (loadingEarlier || hiddenCount.value === 0) return;
+  loadingEarlier = true;
+  const anchor = el ? firstVisible(el) : null;
+  const before = anchor?.getBoundingClientRect().top ?? 0;
+  visibleCount.value += EARLIER;
+  following.value = false;
   await nextTick();
-  // Position conservée : le contenu ajouté au-dessus ne fait pas sauter la lecture.
-  if (el) el.scrollTop += el.scrollHeight - before;
+  // Position conservée : le contenu ajouté au-dessus ne fait pas sauter la lecture (écart mesuré sur
+  // le repère : nul si le navigateur a déjà recalé la position de lui-même).
+  if (el && anchor?.isConnected) el.scrollTop += anchor.getBoundingClientRect().top - before;
+  loadingEarlier = false;
 }
 function onScroll() {
   const el = scroller.value;
-  if (el && el.scrollTop < 120 && hiddenCount.value > 0) void showEarlier();
+  // Près du haut et loin du bas : une conversation qui tient presque à l'écran ne charge rien toute seule.
+  if (el && hiddenCount.value > 0 && el.scrollTop < 400 && el.scrollHeight - el.scrollTop - el.clientHeight > 400) void showEarlier();
 }
+// Un message arrive : la fenêtre s'agrandit, rien n'est retiré sous les yeux de l'utilisateur.
+// Les messages en trop sont libérés d'un coup, quand il suit la fin de la conversation.
+async function trim() {
+  visibleCount.value = BLOCK;
+  await nextTick();
+  scrollToBottom();
+}
+watch(
+  () => [store.activeId, messages.value.length] as const,
+  ([id, n], [oldId, old]) => {
+    if (id !== oldId) return;
+    if (n > old && old > 0) visibleCount.value += n - old;
+    if (following.value && visibleCount.value > BLOCK * 2) void trim();
+  },
+);
+// Retour en bas : les blocs chargés en remontant sont libérés.
+watch(following, (f) => {
+  if (f && visibleCount.value > BLOCK) void trim();
+});
 
 const compactionsBySeq = computed(() => {
   const map = new Map<number, Compaction>();
@@ -62,7 +99,7 @@ const compactionsBySeq = computed(() => {
 watch(
   () => store.activeId,
   async () => {
-    visibleCount.value = WINDOW;
+    visibleCount.value = BLOCK;
     await nextTick();
     scrollToBottom(true);
   },
@@ -154,7 +191,7 @@ const sandboxOpen = ref(false);
         <SandboxDialog v-if="sandboxOpen" v-model:visible="sandboxOpen" :conversation-id="activeConversation.id" />
       </header>
 
-      <div ref="scroller" class="scroller" tabindex="-1" @scroll.passive="onScroll">
+      <div ref="scroller" class="scroller" :class="{ reading: !following }" tabindex="-1" @scroll.passive="onScroll">
         <div ref="content" class="thread" role="log" aria-live="polite" :aria-busy="activeConversation.generating">
           <div v-if="store.loadingMessages && messages.length === 0" class="center"><ProgressSpinner style="width: 26px; height: 26px" stroke-width="5" /></div>
           <div v-else-if="messages.length === 0" class="empty">
@@ -279,6 +316,11 @@ const sandboxOpen = ref(false);
   overflow-y: auto;
   overflow-anchor: none;
   outline: none;
+}
+/* Lecture plus haut dans la conversation : le navigateur garde le texte lu en place quand un message
+   au-dessus prend sa hauteur réelle (rendu différé) ou que la réponse en cours s'allonge. */
+.scroller.reading {
+  overflow-anchor: auto;
 }
 .thread {
   max-width: 900px;

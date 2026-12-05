@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { previewUrl } from '../../lib/attachments.ts';
 import { useI18n } from 'vue-i18n';
 import ProgressSpinner from 'primevue/progressspinner';
@@ -22,6 +22,14 @@ const icon = computed(() => ICONS[props.call.family] ?? 'pi-wrench');
 const active = computed(() => ['pending', 'running', 'awaiting_permission'].includes(props.call.status));
 const open = ref(false);
 const shield = ref<InstanceType<typeof Popover> | null>(null);
+/** Détail de l'autorisation : créé au premier clic (une conversation d'agent compte des centaines de cartes). */
+const shieldReady = ref(false);
+async function toggleShield(e: Event) {
+  const target = e.currentTarget;
+  shieldReady.value = true;
+  await nextTick();
+  shield.value?.toggle(e, target);
+}
 const view = ref<'formatted' | 'raw'>('formatted');
 
 /** Bouclier : couleur selon l'origine de la décision. */
@@ -72,7 +80,7 @@ watch(
       </button>
       <ProgressSpinner v-if="active" class="spin" stroke-width="6" :aria-label="statusLabel" />
       <span v-else class="status" :class="call.status">{{ statusLabel }}</span>
-      <button type="button" class="shield" :class="shieldClass" :aria-label="t('tools.permissionDetails')" v-tooltip.top="t('tools.permissionDetails')" @click="shield?.toggle($event)">
+      <button type="button" class="shield" :class="shieldClass" :aria-label="t('tools.permissionDetails')" v-tooltip.top="t('tools.permissionDetails')" @click="toggleShield">
         <i class="pi" :class="shieldClass === 'deny' ? 'pi-shield' : 'pi-verified'" />
       </button>
     </div>
@@ -126,7 +134,7 @@ watch(
       </template>
     </div>
 
-    <Popover ref="shield">
+    <Popover v-if="shieldReady" ref="shield">
       <div class="perm">
         <strong>{{ t('tools.permissionTitle') }}</strong>
         <template v-if="call.permission">

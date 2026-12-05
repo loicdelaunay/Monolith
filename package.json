@@ -28,7 +28,8 @@
     "version:sync": "node scripts/sync-version.mjs",
     "mock": "node scripts/mock-provider.mjs",
     "demo:seed": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/seed-demo.ts .data/demo",
-    "quality": "node scripts/quality-check.mjs"
+    "quality": "node scripts/quality-check.mjs",
+    "perf": "node scripts/perf-check.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

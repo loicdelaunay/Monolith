@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ProgressSpinner from 'primevue/progressspinner';
 import type { AttachmentRef, Message, MessagePart } from '@monolith/contracts';
@@ -79,7 +79,7 @@ const finishedPlan = computed(() => {
  * attente, proposition à valider, question, suggestions d'actions, plan exécuté.
  */
 type ToolPart = Extract<MessagePart, { type: 'tool' }>;
-type Segment = { kind: 'activity'; key: number; items: { part: MessagePart; index: number }[]; tools: ToolPart['call'][]; reasoning: boolean } | { kind: 'part'; key: number; part: MessagePart; index: number };
+type Segment = { kind: 'activity'; key: number; items: { part: MessagePart; index: number }[]; tools: ToolPart['call'][]; reasoning: boolean; step: string | null } | { kind: 'part'; key: number; part: MessagePart; index: number };
 const standalone = (call: ToolPart['call']) => call.status === 'awaiting_permission' || call.status === 'proposed' || call.display?.kind === 'question' || call.display?.kind === 'actions';
 const segments = computed<Segment[]>(() => {
   const out: Segment[] = [];
@@ -94,15 +94,27 @@ const segments = computed<Segment[]>(() => {
       return;
     }
     if (!group) {
-      group = { kind: 'activity', key: index, items: [], tools: [], reasoning: false };
+      group = { kind: 'activity', key: index, items: [], tools: [], reasoning: false, step: null };
       out.push(group);
     }
     group.items.push({ part, index });
     if (part.type === 'tool') group.tools.push(part.call);
     else group.reasoning = true;
   });
+  if (showLastStep.value) for (const seg of out) if (seg.kind === 'activity') seg.step = lastStep(seg);
   return out;
 });
+/**
+ * Bloc ouvert ou refermé à la main (clé du segment) ; sinon le réglage d'affichage décide.
+ * Le contenu d'un bloc replié n'est pas créé : une longue conversation d'agent ne monte pas des
+ * milliers de cartes d'outils invisibles.
+ */
+const toggled = reactive(new Map<number, boolean>());
+const isOpen = (key: number) => toggled.get(key) ?? display.value === 'expanded';
+function onToggle(key: number, e: Event) {
+  const open = (e.target as HTMLDetailsElement).open;
+  if (open !== isOpen(key)) toggled.set(key, open);
+}
 const activityLabel = (s: Extract<Segment, { kind: 'activity' }>) =>
   [s.reasoning ? t('chat.reasoningBlock') : null, s.tools.length ? t('chat.toolCount', { n: s.tools.length }) : null].filter(Boolean).join(' · ');
 const toolName = (c: ToolPart['call']) => (te(`tools.names.${c.name}`) ? t(`tools.names.${c.name}`) : c.name);
@@ -118,7 +130,8 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
   if (!item) return null;
   if (item.part.type === 'tool') return [toolName(item.part.call), item.part.call.target].filter(Boolean).join(' · ');
   if (item.part.type !== 'reasoning') return null;
-  const text = item.part.text.trim();
+  // Fin de la réflexion seulement : relue à chaque fragment reçu, sa longueur ne doit pas compter.
+  const text = item.part.text.slice(-4000).trim();
   const heading = [...text.matchAll(/\*\*([^*\n]{3,120})\*\*/g)].at(-1)?.[1];
   const line = heading ?? text.split(/\n+/).filter((l) => l.trim()).at(-1) ?? '';
   const clean = line.replace(/[*_`#>]/g, '').trim();
@@ -149,11 +162,11 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
     <template v-else>
       <div class="assistant-body">
         <template v-for="seg in segments" :key="seg.key">
-          <details v-if="seg.kind === 'activity'" class="reasoning activity" :open="display === 'expanded'">
+          <details v-if="seg.kind === 'activity'" class="reasoning activity" :open="isOpen(seg.key)" @toggle="onToggle(seg.key, $event)">
             <summary>
               <i class="pi" :class="seg.reasoning ? 'pi-sparkles' : 'pi-wrench'" />
-              <template v-if="showLastStep && lastStep(seg)">
-                <span class="now step">{{ lastStep(seg) }}</span>
+              <template v-if="seg.step">
+                <span class="now step">{{ seg.step }}</span>
                 <span class="count">{{ activityLabel(seg) }}</span>
               </template>
               <template v-else>
@@ -162,8 +175,8 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
               </template>
               <ProgressSpinner v-if="streaming && seg === segments.at(-1)" class="tiny" stroke-width="6" />
             </summary>
-            <ActivityBody>
-              <template v-for="item in seg.items" :key="item.index">
+            <ActivityBody v-if="isOpen(seg.key)" v-slot="{ from }" :count="seg.items.length">
+              <template v-for="item in seg.items.slice(from)" :key="item.index">
                 <div v-if="item.part.type === 'reasoning'" class="reasoning-text">{{ item.part.text }}</div>
                 <ToolCallBubble v-else-if="item.part.type === 'tool'" :call="item.part.call" :conversation-id="message.conversationId" :message-id="message.id" />
               </template>

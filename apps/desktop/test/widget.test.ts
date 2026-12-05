@@ -49,7 +49,7 @@ describe('politique du cadre des blocs interactifs', () => {
 });
 
 describe('bloc `widget` dans le Markdown', () => {
-  const render = (text: string) => splitBlocks(text).map(renderBlock).join('');
+  const render = (text: string) => splitBlocks(text).map((block) => renderBlock(block)).join('');
 
   it('fermé : prêt à être exécuté, avec son titre et son code intact', () => {
     const html = render(`Voici :\n\n\`\`\`widget Mon <titre>\n${source}\n\`\`\`\n\nSuite.`);
