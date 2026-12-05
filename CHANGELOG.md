@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.39 — 2026-12-05
 
 - **Longues conversations fluides** : l'interface ne se fige plus quand une conversation d'agent devient très longue ou que plusieurs conversations génèrent en même temps. Sur une conversation de 60 échanges et 2 550 appels d'outils, avec 400 conversations dans la barre latérale et 6 générations simultanées : ouverture en 0,2 s au lieu de 1,5 s, changement de conversation en 0,15 s au lieu de 0,75 s, plus aucun blocage pendant la génération, mémoire de l'interface divisée par quatre.
 - **Chargement par blocs** : le chat affiche les 30 derniers messages et charge les précédents par blocs de 15 en remontant ; revenu en bas, les blocs chargés sont libérés. Les cartes d'outils d'un bloc « réflexion et outils » ne sont créées qu'à son ouverture, les plus récentes d'abord, avec **Afficher les étapes précédentes** pour remonter.
