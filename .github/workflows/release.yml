@@ -1,17 +1,20 @@
 # Release : déclenchée par un tag de version (v*) poussé à la demande du mainteneur, ou
-# manuellement (workflow_dispatch, release en BROUILLON uniquement si `draft_release` est coché).
+# manuellement (workflow_dispatch) sur la branche choisie : la release est alors publiée directement
+# (défaut), créée en brouillon, ou pas créée du tout (paquets en artefacts seulement).
 # Produit le paquet Windows, le bundle CLI, les licences et SHA256SUMS.txt.
 # Une préversion (3.0.0-alpha.N…) est publiée comme pre-release ; les notes viennent du CHANGELOG.
+# Le tag v<version> est créé sur le commit construit ; une version déjà publiée n'est jamais remplacée.
 name: Release
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      draft_release:
-        description: 'Créer une release GitHub en brouillon (jamais publiée automatiquement)'
-        type: boolean
-        default: false
+      release:
+        description: 'Release GitHub : publish (publiée, visible par les mises à jour), draft (brouillon), none (artefacts seulement)'
+        type: choice
+        options: [publish, draft, none]
+        default: publish
 
 permissions:
   contents: read
@@ -59,7 +62,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.draft_release }}
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == 'publish' || inputs.release == 'draft' }}
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -72,6 +75,7 @@ jobs:
       - name: Créer la release
         env:
           GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.release || 'publish' }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           TAG="v${VERSION}"
@@ -79,6 +83,17 @@ jobs:
             echo "Le tag ${GITHUB_REF_NAME} ne correspond pas à la version ${VERSION} du package.json." >&2
             exit 1
           fi
+          # Version déjà publiée : rien n'est remplacé (le système de mise à jour se fie aux paquets publiés).
+          RELEASES=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq ".[] | select(.tag_name == \"${TAG}\") | \"\(.id) \(.draft)\"")
+          if echo "${RELEASES}" | grep -q ' false$'; then
+            echo "La release ${TAG} est déjà publiée : changez la version (npm run version:sync) avant de relancer." >&2
+            exit 1
+          fi
+          # Brouillons précédents de la même version (créés par ce workflow) : remplacés par celui-ci.
+          echo "${RELEASES}" | awk '$2 == "true" { print $1 }' | while read -r ID; do
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${ID}"
+            echo "Brouillon précédent de ${TAG} supprimé (${ID})."
+          done
           mkdir -p upload && find dist-all -type f ! -name SHA256SUMS.txt -exec cp {} upload/ \;
           test -n "$(find upload -name '*-win-x64.zip')" || { echo 'Paquet Windows absent.' >&2; exit 1; }
           node scripts/prepare-release.mjs upload
@@ -87,5 +102,7 @@ jobs:
           printf '\n---\nWindows : archive portable (zip, données dans data/ à côté de Monolith.exe) ou installateur (exe). Empreintes : SHA256SUMS.txt.\n' >> notes.md
           FLAGS=""
           case "${VERSION}" in *-*) FLAGS="--prerelease" ;; esac
-          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then FLAGS="--draft"; fi
-          gh release create "${TAG}" upload/* --title "Monolith Harness ${VERSION}" --notes-file notes.md ${FLAGS}
+          if [ "${GITHUB_REF_TYPE}" != "tag" ] && [ "${MODE}" = "draft" ]; then FLAGS="${FLAGS} --draft"; fi
+          # Tag créé sur le commit construit (et non sur la tête de la branche au moment de la publication).
+          gh release create "${TAG}" upload/* --target "${GITHUB_SHA}" --title "Monolith Harness ${VERSION}" --notes-file notes.md ${FLAGS}
+          echo "Release ${TAG} créée (mode ${MODE}, options :${FLAGS:- aucune})."

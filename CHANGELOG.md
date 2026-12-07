@@ -2,6 +2,10 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Release publiée par la CI** : le workflow manuel `Release` publie directement la release GitHub (en pre-release pour une version alpha), au lieu d'un brouillon à publier à la main. Les mises à jour intégrées la voient dès la fin du workflow. Le brouillon reste disponible au choix, et une version déjà publiée n'est jamais remplacée.
+
 ## 3.0.0-alpha.40 — 2026-12-07
 
 - **Bouton d'envoi grisé** : une infobulle explique désormais pourquoi le bouton est inactif (message vide, envoi en cours de préparation). Pendant la préparation, le bouton affiche un indicateur et, au-delà d'une seconde, une ligne précise ce qui est attendu (« Connexion du serveur MCP … »).

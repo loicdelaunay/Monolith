@@ -59,7 +59,7 @@ MONOLITH_DATA_DIR=.data/demo MONOLITH_SMOKE_SHOT=capture.png npx electron apps/d
 - Une fonctionnalité n'est marquée ✅ dans la matrice qu'avec un traitement réel et une vérification (test ou parcours documenté).
 - Nouvelle dépendance : vérifier sa licence (`npm run licenses`). PrimeVue reste en **4.5.x (MIT)**.
 - Les actions principales des fenêtres sont en bas à droite ; l'action principale est accentuée.
-- Aucune publication distante (push, tag, release) sans demande explicite. Les releases sont préparées en brouillon par le workflow manuel `Release (brouillon)`.
+- Aucune publication distante (push, tag, release) sans demande explicite. Les releases sont créées par le workflow manuel `Release`.
 
 ## Données de développement
 
@@ -69,6 +69,7 @@ MONOLITH_DATA_DIR=.data/demo MONOLITH_SMOKE_SHOT=capture.png npx electron apps/d
 
 1. `npm run dist:win` produit `release/MonolithHarness-vX-win-x64.zip` (portable : données dans `data/` à côté de `Monolith.exe`) et `release/MonolithHarness-vX-win-x64.exe` (installateur NSIS par utilisateur).
 2. `npm run release:prepare -- <dossier>` refuse tout fichier ressemblant à des données utilisateur et écrit `SHA256SUMS.txt`.
-3. La publication se fait uniquement par le workflow manuel « Release (brouillon) », qui crée au plus une release **en brouillon** ; la rendre publique reste une action manuelle.
+3. La publication se fait par le workflow `Release`, lancé à la main (Actions › Release › Run workflow) ou par un tag `v<version>`. Choix `release` : `publish` (défaut) publie directement la release, en pre-release pour une préversion (`3.0.0-alpha.N`), ce qui la rend visible par les mises à jour intégrées ; `draft` la crée en brouillon ; `none` ne produit que les paquets en artefacts. Le tag `v<version>` est créé sur le commit construit, et une version déjà publiée n'est jamais remplacée : changer la version (`npm run version:sync -- <version>`) avant de relancer.
+   Depuis un terminal : `gh api -X POST repos/loicdelaunay/Monolith/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[release]=publish'`.
 
 Mises à jour intégrées (Réglages › À propos) : le moteur interroge les versions GitHub du dépôt `loicdelaunay/Monolith` et ne retient que les paquets `MonolithHarness-v*-win-x64.zip` dont GitHub publie l'empreinte (`digest`). Après téléchargement et vérification SHA-256, la base est sauvegardée, puis le processus principal lance l'installateur PowerShell (`apply-update.ps1`, dans `data/updates`) et se ferme. L'installateur revérifie l'empreinte, conserve `data/` et `monolith.location.json`, place l'ancienne version dans `data/updates/previous`, restaure en cas d'échec et écrit `update-result.json`, signalé au démarrage suivant.

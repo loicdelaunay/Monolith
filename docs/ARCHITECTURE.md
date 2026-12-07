@@ -28,7 +28,7 @@ MonolithHarnessV2/
 │  └─ server/           # Serveur optionnel : API HTTP + WebSocket + admin web
 ├─ docs/                # Architecture, matrice, inventaire v1, guides
 ├─ scripts/             # Version, licences, empreintes, préparation de release
-└─ .github/workflows/   # CI (build + tests) ; release en brouillon déclenchée manuellement
+└─ .github/workflows/   # CI (build + tests) ; release déclenchée manuellement (publiée, brouillon ou artefacts)
 ```
 
 TypeScript strict partout. Les paquets internes sont consommés **en source** (exports `./src/index.ts`) et regroupés par les bundlers de chaque application (electron-vite pour le desktop, esbuild pour CLI et serveur).
@@ -156,4 +156,4 @@ Processus Node autonome : API REST documentée (OpenAPI), WebSocket pour le temp
 
 * electron-builder : Windows (portable + NSIS), Linux (AppImage, tar.gz, deb).
 * CLI et serveur : bundles esbuild, puis exécutables autonomes Node SEA.
-* Versions alignées (`scripts/sync-version.mjs`), changelog daté, `SHA256SUMS.txt`, inventaire des licences tierces (`scripts/collect-licenses.mjs`), releases GitHub en **brouillon** uniquement sur demande explicite.
+* Versions alignées (`scripts/sync-version.mjs`), changelog daté, `SHA256SUMS.txt`, inventaire des licences tierces (`scripts/collect-licenses.mjs`), releases GitHub créées uniquement sur demande explicite (workflow manuel `Release`, publiée par défaut, en pre-release pour une préversion).
