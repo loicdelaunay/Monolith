@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.40 — 2026-12-07
 
 - **Bouton d'envoi grisé** : une infobulle explique désormais pourquoi le bouton est inactif (message vide, envoi en cours de préparation). Pendant la préparation, le bouton affiche un indicateur et, au-delà d'une seconde, une ligne précise ce qui est attendu (« Connexion du serveur MCP … »).
 - **Envoi bloqué jusqu'à une minute en mode Agent** : avant chaque envoi, Monolith attendait la connexion de tous les serveurs MCP actifs, jusqu'à 60 secondes pour un serveur qui ne répond pas, et réessayait un serveur en échec à chaque message. L'attente est maintenant limitée à 15 secondes (le serveur finit de se connecter en arrière-plan et ses outils arrivent au message suivant), et un serveur qui vient d'échouer n'est réessayé automatiquement qu'après 2 minutes (le bouton Connecter de Réglages › MCP reste immédiat). Même chose pour Chrome DevTools MCP quand Chrome est choisi comme navigateur.
