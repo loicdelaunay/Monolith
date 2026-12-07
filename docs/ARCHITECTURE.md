@@ -156,4 +156,4 @@ Processus Node autonome : API REST documentée (OpenAPI), WebSocket pour le temp
 
 * electron-builder : Windows (portable + NSIS), Linux (AppImage, tar.gz, deb).
 * CLI et serveur : bundles esbuild, puis exécutables autonomes Node SEA.
-* Versions alignées (`scripts/sync-version.mjs`), changelog daté, `SHA256SUMS.txt`, inventaire des licences tierces (`scripts/collect-licenses.mjs`), releases GitHub créées uniquement sur demande explicite (workflow manuel `Release`, publiée par défaut, en pre-release pour une préversion).
+* Versions alignées (`scripts/sync-version.mjs`), changelog daté, `SHA256SUMS.txt`, inventaire des licences tierces (`scripts/collect-licenses.mjs`), releases GitHub créées uniquement sur demande explicite (workflow manuel `Release`, publiée par défaut comme version normale, pre-release sur option).

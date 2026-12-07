@@ -4,7 +4,7 @@ Toutes les modifications visibles sont listées ici, de la plus récente à la p
 
 ## Non publié
 
-- **Release publiée par la CI** : le workflow manuel `Release` publie directement la release GitHub (en pre-release pour une version alpha), au lieu d'un brouillon à publier à la main. Les mises à jour intégrées la voient dès la fin du workflow. Le brouillon reste disponible au choix, et une version déjà publiée n'est jamais remplacée.
+- **Release publiée par la CI** : le workflow manuel `Release` publie directement la release GitHub comme version normale (« Latest »), y compris pour une version alpha, au lieu d'un brouillon à publier à la main. Une case permet encore de la marquer pre-release. Les mises à jour intégrées la voient dès la fin du workflow. Le brouillon reste disponible au choix, et une version déjà publiée n'est jamais remplacée.
 
 ## 3.0.0-alpha.40 — 2026-12-07
 

@@ -2,7 +2,8 @@
 # manuellement (workflow_dispatch) sur la branche choisie : la release est alors publiée directement
 # (défaut), créée en brouillon, ou pas créée du tout (paquets en artefacts seulement).
 # Produit le paquet Windows, le bundle CLI, les licences et SHA256SUMS.txt.
-# Une préversion (3.0.0-alpha.N…) est publiée comme pre-release ; les notes viennent du CHANGELOG.
+# La release est publiée comme version normale (« Latest »), préversions 3.0.0-alpha.N comprises ;
+# la case `prerelease` la marque pre-release à la place. Les notes viennent du CHANGELOG.
 # Le tag v<version> est créé sur le commit construit ; une version déjà publiée n'est jamais remplacée.
 name: Release
 on:
@@ -15,6 +16,10 @@ on:
         type: choice
         options: [publish, draft, none]
         default: publish
+      prerelease:
+        description: 'Marquer comme pre-release (sinon : release normale, « Latest »)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -76,6 +81,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ inputs.release || 'publish' }}
+          PRERELEASE: ${{ inputs.prerelease && 'true' || 'false' }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           TAG="v${VERSION}"
@@ -101,7 +107,7 @@ jobs:
           awk -v v="## ${VERSION} " 'index($0, v) == 1 { on = 1; next } /^## / && on { exit } on { print }' CHANGELOG.md > notes.md
           printf '\n---\nWindows : archive portable (zip, données dans data/ à côté de Monolith.exe) ou installateur (exe). Empreintes : SHA256SUMS.txt.\n' >> notes.md
           FLAGS=""
-          case "${VERSION}" in *-*) FLAGS="--prerelease" ;; esac
+          if [ "${PRERELEASE}" = "true" ]; then FLAGS="--prerelease"; fi
           if [ "${GITHUB_REF_TYPE}" != "tag" ] && [ "${MODE}" = "draft" ]; then FLAGS="${FLAGS} --draft"; fi
           # Tag créé sur le commit construit (et non sur la tête de la branche au moment de la publication).
           gh release create "${TAG}" upload/* --target "${GITHUB_SHA}" --title "Monolith Harness ${VERSION}" --notes-file notes.md ${FLAGS}
