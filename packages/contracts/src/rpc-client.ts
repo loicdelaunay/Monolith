@@ -5,6 +5,11 @@ import type { HarnessClient, HarnessEvent, HarnessEvents } from './api.ts';
 export interface ClientTransport {
   send(message: { t: 'call'; id: number; method: string; params: unknown }): void;
   onMessage(listener: (message: unknown) => void): void;
+  /**
+   * Moteur remplacé (arrêt inattendu puis redémarrage) : les appels en cours n'auront jamais de réponse.
+   * Ils sont rejetés au lieu de rester en attente indéfiniment (bouton d'envoi grisé jusqu'au redémarrage).
+   */
+  onReset?(listener: () => void): void;
 }
 
 type Incoming =
@@ -36,6 +41,12 @@ export function createRpcClient(transport: ClientTransport): HarnessClient {
         }
       }
     }
+  });
+
+  transport.onReset?.(() => {
+    const lost = [...pending.values()];
+    pending.clear();
+    for (const p of lost) p.reject(new HarnessError('unavailable', 'Le moteur a redémarré pendant l’appel. Réessayez.'));
   });
 
   return {

@@ -24,7 +24,18 @@ interface Runtime {
   error: string | null;
   tools: McpToolInfo[];
   connecting: Promise<void> | null;
+  /** Dernier échec de connexion (horodatage) : évite de le rejouer à chaque envoi. */
+  failedAt: number | null;
 }
+
+/**
+ * Attente maximale des connexions avant un envoi. Au-delà, la réponse part sans les outils du serveur,
+ * qui finit de se connecter en arrière-plan. Sans limite, un serveur qui ne répond pas bloquait l'envoi
+ * jusqu'à son délai d'initialisation (60 s), bouton d'envoi grisé et message encore dans le champ.
+ */
+export const MCP_PRE_SEND_WAIT_MS = 15_000;
+/** Après un échec, pas de nouvel essai automatique avant ce délai (la connexion manuelle reste possible). */
+export const MCP_RETRY_AFTER_MS = 2 * 60_000;
 
 const EMPTY: McpServerConfig = { command: '', args: [], env: {}, url: '', headers: {}, secretEnv: [], secretHeaders: [] };
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)/i;
@@ -89,7 +100,7 @@ export class McpService {
 
   private rt(id: Id): Runtime {
     let r = this.runtime.get(id);
-    if (!r) this.runtime.set(id, (r = { client: null, status: 'disconnected', error: null, tools: [], connecting: null }));
+    if (!r) this.runtime.set(id, (r = { client: null, status: 'disconnected', error: null, tools: [], connecting: null, failedAt: null }));
     return r;
   }
 
@@ -244,6 +255,7 @@ export class McpService {
         rt.client = client;
         rt.tools = raw.map(toInfo);
         rt.status = 'connected';
+        rt.failedAt = null;
         this.register(id, r.name, raw);
         this.logger.info('mcp', 'Serveur connecté', { server: r.name, tools: raw.length });
       } catch (e) {
@@ -251,6 +263,7 @@ export class McpService {
         rt.client = null;
         rt.status = 'error';
         rt.error = (e as Error).message;
+        rt.failedAt = Date.now();
         throw e;
       }
     })();
@@ -311,8 +324,11 @@ export class McpService {
     this.db.run('INSERT INTO mcp_conversation (conversation_id, server_id, enabled) VALUES (?, ?, ?) ON CONFLICT(conversation_id, server_id) DO UPDATE SET enabled = excluded.enabled', conversationId, serverId, enabled ? 1 : 0);
   }
 
-  /** Avant une génération : serveurs actifs pour la conversation connectés (les échecs sont signalés, pas bloquants). */
-  async ensureConnected(conversationId: Id, cwd: string): Promise<string[]> {
+  /**
+   * Avant une génération : serveurs actifs pour la conversation connectés (les échecs sont signalés, pas
+   * bloquants). L'attente est bornée (`waitMs`) et un serveur en échec récent n'est pas réessayé.
+   */
+  async ensureConnected(conversationId: Id, cwd: string, waitMs = MCP_PRE_SEND_WAIT_MS): Promise<string[]> {
     const errors: string[] = [];
     await Promise.all(
       this.conversation(conversationId)
@@ -320,10 +336,25 @@ export class McpService {
         .map(async (c) => {
           const rt = this.rt(c.serverId);
           if (rt.status === 'connected' && rt.client && !rt.client.closed) return;
+          const name = this.row(c.serverId).name;
+          const since = rt.failedAt === null ? Infinity : Date.now() - rt.failedAt;
+          if (!rt.connecting && rt.status === 'error' && since < MCP_RETRY_AFTER_MS) {
+            errors.push(`${name} : ${rt.error ?? 'connexion impossible'} (nouvel essai automatique dans ${Math.ceil((MCP_RETRY_AFTER_MS - since) / 1000)} s, ou depuis Réglages › MCP)`);
+            return;
+          }
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const slow = new Promise<'slow'>((resolve) => (timer = setTimeout(() => resolve('slow'), waitMs)));
+          const attempt = this.connect(c.serverId, cwd).then(
+            () => null,
+            (e: unknown) => (e as Error).message,
+          );
           try {
-            await this.connect(c.serverId, cwd);
-          } catch (e) {
-            errors.push(`${this.row(c.serverId).name} : ${(e as Error).message}`);
+            const result = await Promise.race([attempt, slow]);
+            if (result === 'slow') errors.push(`${name} : connexion toujours en cours après ${Math.round(waitMs / 1000)} s, réponse envoyée sans ses outils (ils seront disponibles au prochain message une fois le serveur connecté)`);
+            else if (result !== null) errors.push(`${name} : ${result}`);
+            else if (this.rt(c.serverId).status !== 'connected') errors.push(`${name} : ${this.rt(c.serverId).error ?? 'connexion impossible'}`);
+          } finally {
+            clearTimeout(timer);
           }
         }),
     );

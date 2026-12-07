@@ -16,6 +16,7 @@ export const api: HarnessClient = createRpcClient({
   // par le pont (contextBridge / MessagePort n'acceptent que des données clonables).
   send: (m) => bridge.engine.send(plain(m)),
   onMessage: (l) => bridge.engine.onMessage(l),
+  onReset: (l) => void bridge.host.onEngineRestarted(l),
 });
 
 /** Copie profonde de données JSON (désactive les proxys réactifs). */

@@ -354,6 +354,13 @@ export const en: Messages = {
     },
     expandedHint: 'Ctrl+Enter to send. Closing keeps the text.',
     sendShort: 'Send',
+    sendBlocked: {
+      empty: 'Write a message or attach a file to send it.',
+      sending: 'Sending: Monolith is preparing the reply.',
+      sendingAgent: 'Sending: in Agent mode, Monolith first connects the active MCP servers (and Chrome when it is the chosen browser), 15 seconds at most.',
+    },
+    preparing: 'Preparing to send…',
+    preparingMcp: 'Connecting MCP server {names}…',
     context: {
       title: 'Context',
       used: 'Used',

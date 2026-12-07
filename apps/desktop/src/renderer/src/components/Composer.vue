@@ -1,3 +1,15 @@
+<script lang="ts">
+import { reactive as moduleReactive } from 'vue';
+import type { Id as ModuleId } from '@monolith/contracts';
+import { api as moduleApi } from '../api.ts';
+
+/** Conversations dont un envoi se prépare (le composant d'édition est partagé entre conversations). */
+const sendingIds = moduleReactive(new Set<ModuleId>());
+/** Serveurs MCP en cours de connexion : affichés pendant un envoi qui les attend. */
+const mcpConnecting = moduleReactive<string[]>([]);
+moduleApi.on('mcp.changed', ({ servers }) => mcpConnecting.splice(0, mcpConnecting.length, ...servers.filter((s) => s.status === 'connecting').map((s) => s.name)));
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -32,8 +44,23 @@ const expanded = ref(false);
 const expandedArea = ref<HTMLTextAreaElement | null>(null);
 const lines = computed(() => text.value.split('\n').length);
 const generating = computed(() => props.conversation.generating);
-const canSend = computed(() => (text.value.trim().length > 0 || attachments.value.length > 0) && !sending.value);
+const hasContent = computed(() => text.value.trim().length > 0 || attachments.value.length > 0);
+const canSend = computed(() => hasContent.value && !sending.value);
+/** Pourquoi le bouton d'envoi est grisé (infobulle) : null s'il est utilisable. */
+const blockedReason = computed(() => {
+  if (sending.value) return props.conversation.mode === 'agent' ? t('composer.sendBlocked.sendingAgent') : t('composer.sendBlocked.sending');
+  if (!hasContent.value) return t('composer.sendBlocked.empty');
+  return null;
+});
 const MAX_VISIBLE_LINES = 10;
+
+/**
+ * Texte lu à chaque saisie, y compris pendant une composition (IME, dictée, suggestions de texte de
+ * Windows) : `v-model` attend la fin de la composition, le bouton restait grisé sur un texte visible.
+ */
+function onInput(e: Event) {
+  text.value = (e.target as HTMLTextAreaElement).value;
+}
 
 // ---------- Brouillon par conversation (texte et pièces jointes) ----------
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -103,37 +130,66 @@ function autoSize() {
 }
 
 // ---------- Envoi : direct, en file ou transmis pendant la génération ----------
-const sending = ref(false);
+const sending = computed(() => sendingIds.has(props.conversation.id));
+/** Envoi qui tarde (connexion des serveurs MCP, démarrage de Chrome) : indiqué au-dessus de la barre d'outils. */
+const slowSend = ref(false);
+let slowTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+  sending,
+  (on) => {
+    clearTimeout(slowTimer);
+    slowSend.value = false;
+    if (on) slowTimer = setTimeout(() => (slowSend.value = true), 800);
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => clearTimeout(slowTimer));
+const preparing = computed(() => (mcpConnecting.length ? t('composer.preparingMcp', { names: mcpConnecting.join(', ') }) : t('composer.preparing')));
+
 async function send(mode: 'send' | 'queue' | 'steer' = generating.value ? 'queue' : 'send') {
   if (!canSend.value) return;
-  sending.value = true;
+  // L'envoi appartient à sa conversation : l'utilisateur peut en ouvrir une autre pendant qu'il se prépare.
+  const id = props.conversation.id;
+  const sentText = text.value;
+  const sentAttachments = attachments.value;
+  const here = () => props.conversation.id === id;
+  sendingIds.add(id);
   try {
     clearTimeout(saveTimer);
     pendingDraft = null;
     // « /canvas <demande> » : impose le mode Canvas et envoie la demande, sans la commande.
-    const canvas = canvasAvailable.value ? /^\/canvas\s+(\S[\s\S]*)$/.exec(text.value) : null;
-    if (canvas && !props.conversation.canvas) await api.call('conversations.update', { id: props.conversation.id, patch: { canvas: true } });
-    const r = await api.call('chat.send', { conversationId: props.conversation.id, input: { text: canvas?.[1] ?? text.value, attachmentIds: attachments.value.map((a) => a.id), mode } });
-    text.value = '';
-    attachments.value = [];
-    pendingDraft = null;
-    clearTimeout(saveTimer);
-    expanded.value = false;
-    const c = store.conversations.get(props.conversation.id);
+    const canvas = canvasAvailable.value ? /^\/canvas\s+(\S[\s\S]*)$/.exec(sentText) : null;
+    if (canvas && !props.conversation.canvas) await api.call('conversations.update', { id, patch: { canvas: true } });
+    const r = await api.call('chat.send', { conversationId: id, input: { text: canvas?.[1] ?? sentText, attachmentIds: sentAttachments.map((a) => a.id), mode } });
+    if (here()) {
+      text.value = '';
+      attachments.value = [];
+      pendingDraft = null;
+      clearTimeout(saveTimer);
+      expanded.value = false;
+    }
+    const c = store.conversations.get(id);
     if (c) {
       c.draft = '';
       c.draftAttachments = [];
     }
     if (r.status === 'queued') toast.add({ severity: 'info', summary: t('queue.added'), life: 2000 });
     if (r.status === 'steered') toast.add({ severity: 'info', summary: t('queue.steered'), life: 3000 });
-    emit('sent');
+    if (here()) emit('sent');
   } catch (e) {
     const code = errorCode(e);
     toast.add({ severity: 'error', summary: t('chat.sendFailed'), detail: `${te(`errors.${code}`) ? t(`errors.${code}`) + ' — ' : ''}${errorMessage(e)}`, life: 7000 });
+    // Conversation quittée entre-temps : le message non envoyé reste son brouillon.
+    const c = store.conversations.get(id);
+    if (!here() && c) {
+      c.draft = sentText;
+      c.draftAttachments = sentAttachments;
+      void api.call('conversations.saveDraft', { id, draft: sentText, attachmentIds: sentAttachments.map((a) => a.id) }).catch(() => undefined);
+    }
   } finally {
-    sending.value = false;
+    sendingIds.delete(id);
     await nextTick();
-    textarea.value?.focus();
+    if (here()) textarea.value?.focus();
   }
 }
 
@@ -424,15 +480,17 @@ defineExpose({ focus: () => textarea.value?.focus() });
 
       <textarea
         ref="textarea"
-        v-model="text"
+        :value="text"
         class="input"
         rows="1"
         :placeholder="generating ? t('composer.placeholderBusy') : t('chat.placeholder')"
         :aria-label="t('chat.placeholder')"
         spellcheck="true"
+        @input="onInput"
         @keydown="onKeydown"
         @paste="onPaste"
       />
+      <div v-if="slowSend" class="preparing" role="status"><i class="pi pi-spin pi-spinner" />{{ preparing }}</div>
       <button v-if="lines > MAX_VISIBLE_LINES" type="button" class="mh-icon-btn expand" :aria-label="t('chat.expand')" v-tooltip.left="t('chat.expand')" @click="openExpanded">
         <i class="pi pi-window-maximize" />
       </button>
@@ -455,11 +513,14 @@ defineExpose({ focus: () => textarea.value?.focus() });
             <ModelPicker :conversation="conversation" />
           </span>
           <template v-if="generating">
-            <button type="button" class="round-btn" :disabled="!canSend" :aria-label="t('queue.steer')" v-tooltip.top="t('queue.steerHint')" @click="send('steer')"><i class="pi pi-bolt" /></button>
-            <button type="button" class="round-btn" :disabled="!canSend" :aria-label="t('queue.enqueue')" v-tooltip.top="t('queue.enqueueHint')" @click="send('queue')"><i class="pi pi-list" /></button>
+            <!-- aria-disabled plutôt que disabled : l'infobulle explique pourquoi le bouton est grisé. -->
+            <button type="button" class="round-btn" :aria-disabled="!canSend" :aria-label="t('queue.steer')" v-tooltip.top="blockedReason ?? t('queue.steerHint')" @click="send('steer')"><i class="pi pi-bolt" /></button>
+            <button type="button" class="round-btn" :aria-disabled="!canSend" :aria-label="t('queue.enqueue')" v-tooltip.top="blockedReason ?? t('queue.enqueueHint')" @click="send('queue')"><i class="pi pi-list" /></button>
             <button type="button" class="send stop" :aria-label="t('chat.stop')" v-tooltip.top="t('chat.stop')" @click="stop"><i class="pi pi-stop" /></button>
           </template>
-          <button v-else type="button" class="send" :disabled="!canSend" :aria-label="t('chat.send')" v-tooltip.top="t('chat.send')" @click="send('send')"><i class="pi pi-arrow-up" /></button>
+          <button v-else type="button" class="send" :aria-disabled="!canSend" :aria-label="t('chat.send')" :aria-description="blockedReason ?? undefined" v-tooltip.top="blockedReason ?? t('chat.send')" @click="send('send')">
+            <i class="pi" :class="sending ? 'pi-spin pi-spinner' : 'pi-arrow-up'" />
+          </button>
         </div>
       </div>
     </div>
@@ -477,11 +538,11 @@ defineExpose({ focus: () => textarea.value?.focus() });
     <TemplatesDialog v-model:visible="templatesOpen" :draft="text" @insert="insertTemplate" />
 
     <Dialog v-model:visible="expanded" modal maximizable :header="t('chat.expandedTitle')" :style="{ width: 'min(1100px, 94vw)', height: '86vh' }" :content-style="{ display: 'flex', flex: '1' }">
-      <textarea ref="expandedArea" v-model="text" class="expanded-input" :aria-label="t('chat.expandedTitle')" @keydown.enter.ctrl.prevent="send()" />
+      <textarea ref="expandedArea" :value="text" class="expanded-input" @input="onInput" :aria-label="t('chat.expandedTitle')" @keydown.enter.ctrl.prevent="send()" />
       <template #footer>
         <span class="mh-hint">{{ t('composer.expandedHint') }}</span>
         <Button :label="t('chat.collapse')" severity="secondary" outlined @click="expanded = false" />
-        <Button :label="generating ? t('queue.enqueue') : t('composer.sendShort')" icon="pi pi-arrow-up" :disabled="!canSend" @click="send()" />
+        <Button :label="generating ? t('queue.enqueue') : t('composer.sendShort')" :icon="sending ? 'pi pi-spin pi-spinner' : 'pi pi-arrow-up'" :class="{ blocked: !canSend }" :aria-disabled="!canSend" v-tooltip.top="blockedReason ?? undefined" @click="send()" />
       </template>
     </Dialog>
   </div>
@@ -575,10 +636,10 @@ defineExpose({ focus: () => textarea.value?.focus() });
   cursor: pointer;
   transition: background var(--mh-transition);
 }
-.round-btn:hover:not(:disabled) {
+.round-btn:hover:not([aria-disabled='true']) {
   background: var(--mh-hover);
 }
-.round-btn:disabled {
+.round-btn[aria-disabled='true'] {
   opacity: 0.4;
   cursor: default;
 }
@@ -599,12 +660,25 @@ defineExpose({ focus: () => textarea.value?.focus() });
   cursor: pointer;
   transition: opacity var(--mh-transition), transform var(--mh-transition);
 }
-.send:hover:not(:disabled) {
+.send:hover:not([aria-disabled='true']) {
   transform: scale(1.05);
 }
-.send:disabled {
+.send[aria-disabled='true'] {
   opacity: 0.35;
   cursor: default;
+}
+/* Bouton du grand éditeur : même aspect grisé, l'infobulle reste disponible. */
+.p-button.blocked {
+  opacity: 0.45;
+  cursor: default;
+}
+.preparing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 4px;
+  font-size: 12px;
+  color: var(--mh-muted);
 }
 .send.stop {
   background: var(--mh-text);

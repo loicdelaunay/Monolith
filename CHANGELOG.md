@@ -2,6 +2,14 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Bouton d'envoi grisé** : une infobulle explique désormais pourquoi le bouton est inactif (message vide, envoi en cours de préparation). Pendant la préparation, le bouton affiche un indicateur et, au-delà d'une seconde, une ligne précise ce qui est attendu (« Connexion du serveur MCP … »).
+- **Envoi bloqué jusqu'à une minute en mode Agent** : avant chaque envoi, Monolith attendait la connexion de tous les serveurs MCP actifs, jusqu'à 60 secondes pour un serveur qui ne répond pas, et réessayait un serveur en échec à chaque message. L'attente est maintenant limitée à 15 secondes (le serveur finit de se connecter en arrière-plan et ses outils arrivent au message suivant), et un serveur qui vient d'échouer n'est réessayé automatiquement qu'après 2 minutes (le bouton Connecter de Réglages › MCP reste immédiat). Même chose pour Chrome DevTools MCP quand Chrome est choisi comme navigateur.
+- **Bouton bloqué dans toutes les conversations** : un envoi en préparation grisait le bouton de toutes les conversations, pas seulement la sienne. Et si le moteur redémarrait pendant l'envoi, le bouton restait grisé jusqu'au redémarrage de l'application : l'envoi échoue maintenant avec un message.
+- **Texte saisi pendant une composition** (méthodes de saisie, dictée, suggestions de texte de Windows) : il est pris en compte immédiatement, le bouton n'attend plus la fin de la composition pour s'activer.
+- **Brouillon préservé** : un envoi terminé pendant que vous écriviez dans une autre conversation effaçait le texte de celle-ci. Un envoi qui échoue après avoir changé de conversation garde son message comme brouillon.
+
 ## 3.0.0-alpha.39 — 2026-12-05
 
 - **Longues conversations fluides** : l'interface ne se fige plus quand une conversation d'agent devient très longue ou que plusieurs conversations génèrent en même temps. Sur une conversation de 60 échanges et 2 550 appels d'outils, avec 400 conversations dans la barre latérale et 6 générations simultanées : ouverture en 0,2 s au lieu de 1,5 s, changement de conversation en 0,15 s au lieu de 0,75 s, plus aucun blocage pendant la génération, mémoire de l'interface divisée par quatre.

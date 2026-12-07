@@ -5,7 +5,7 @@ import type { ToolRegistry } from '../tools/registry.ts';
 import type { ToolContext, ToolDefinition } from '../tools/types.ts';
 import { allowedUrl } from '../tools/local-access.ts';
 import { McpClient, type McpRawTool } from './client.ts';
-import { mcpResult, toInfo } from './service.ts';
+import { MCP_PRE_SEND_WAIT_MS, MCP_RETRY_AFTER_MS, mcpResult, toInfo } from './service.ts';
 
 /** Version épinglée de Chrome DevTools MCP (Google, Apache-2.0), lancée par npx. */
 export const CHROME_DEVTOOLS_MCP = 'chrome-devtools-mcp@1.11.0';
@@ -40,15 +40,26 @@ export class ChromeMcp {
     return true;
   }
 
-  /** Avant une génération : connecte Chrome DevTools MCP si choisi ; renvoie l'erreur éventuelle (non bloquante). */
-  ensure(settings: Settings): Promise<string | null> {
+  /**
+   * Avant une génération : connecte Chrome DevTools MCP si choisi ; renvoie l'erreur éventuelle (non bloquante).
+   * Attente bornée : le premier démarrage (téléchargement par npx) se poursuit en arrière-plan si besoin.
+   */
+  async ensure(settings: Settings, waitMs = MCP_PRE_SEND_WAIT_MS): Promise<string | null> {
     // Appels simultanés (plusieurs conversations) : un seul démarrage à la fois, jamais deux processus.
     const run = this.queue.then(() => this.ensureNow(settings));
     this.queue = run.catch(() => undefined);
-    return run;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const slow = new Promise<string>((resolve) => (timer = setTimeout(() => resolve(`Chrome DevTools MCP : démarrage toujours en cours après ${Math.round(waitMs / 1000)} s (téléchargement au premier usage), réponse envoyée sans ses outils.`), waitMs)));
+    try {
+      return await Promise.race([run, slow]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private queue: Promise<unknown> = Promise.resolve();
+  /** Dernier échec de démarrage : pas rejoué à chaque envoi pendant `MCP_RETRY_AFTER_MS`. */
+  private failure: { at: number; key: string; message: string } | null = null;
 
   private async ensureNow(settings: Settings): Promise<string | null> {
     if (settings.browser.backend !== 'chrome') {
@@ -57,12 +68,17 @@ export class ChromeMcp {
     }
     const key = settings.browser.chromePath;
     if (this.client && !this.client.closed && this.key === key) return null;
+    const f = this.failure;
+    if (f && f.key === key && Date.now() - f.at < MCP_RETRY_AFTER_MS) return `${f.message} Nouvel essai automatique dans ${Math.ceil((MCP_RETRY_AFTER_MS - (Date.now() - f.at)) / 1000)} s.`;
     await this.stop();
     try {
       await this.start(key);
+      this.failure = null;
       return null;
     } catch (e) {
-      return `Chrome DevTools MCP : ${(e as Error).message} (Node.js et Google Chrome sont requis).`;
+      const message = `Chrome DevTools MCP : ${(e as Error).message} (Node.js et Google Chrome sont requis).`;
+      this.failure = { at: Date.now(), key, message };
+      return message;
     }
   }
 
