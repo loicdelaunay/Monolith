@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.41 — 2026-12-11
 
 - **Fournisseur Claude API (Anthropic)** : nouvelle connexion « Claude API (Anthropic) » pour utiliser une clé créée dans la Claude Console (platform.claude.com › API keys), passée par le SDK officiel `@anthropic-ai/sdk`.
   - Le catalogue de modèles est importé depuis l'API, avec fenêtre de contexte, sortie maximale, vision et niveaux de réflexion propres à chaque modèle. Les modèles retirés sont ignorés.
