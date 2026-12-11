@@ -1217,6 +1217,9 @@ export const fr = {
       saveConnection: 'Enregistrer la connexion',
       revert: 'Annuler les modifications',
       httpWarning: 'Connexion non chiffrée (http) vers un hôte distant : la clé transiterait en clair.',
+      claude: {
+        keyHint: 'Clé créée dans la Claude Console (platform.claude.com › API keys), commençant par sk-ant-. Elle est chiffrée sur ce poste.',
+      },
       google: {
         title: 'Google Cloud',
         project: 'Projet Google Cloud',

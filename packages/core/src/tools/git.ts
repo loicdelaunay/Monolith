@@ -35,6 +35,8 @@ export function runGit(cwd: string, args: string[], opts: { signal?: AbortSignal
       opts.signal?.removeEventListener('abort', onAbort);
       resolve({ code: code ?? -1, stdout, stderr });
     });
+    // git peut se terminer avant d'avoir lu son entrée : l'EPIPE ne doit pas arrêter le moteur.
+    child.stdin.on('error', () => undefined);
     if (opts.input !== undefined) child.stdin.end(opts.input);
     else child.stdin.end();
   });

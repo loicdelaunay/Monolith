@@ -1,14 +1,16 @@
 # Licences des dépendances
 
-Généré par `npm run licenses`. 249 paquets regroupés dans les bundles. Texte complet : [THIRD-PARTY-LICENSES.txt](../THIRD-PARTY-LICENSES.txt).
+Généré par `npm run licenses`. 257 paquets regroupés dans les bundles. Texte complet : [THIRD-PARTY-LICENSES.txt](../THIRD-PARTY-LICENSES.txt).
 
 | Paquet | Version | Licence | Utilisé par |
 | --- | --- | --- | --- |
 | @alcalzone/ansi-tokenize | 0.3.1 | MIT | cli |
 | @antfu/install-pkg | 2.1.0 | MIT | desktop |
+| @anthropic-ai/sdk | 1.20.0 | Apache-2.0 | desktop, cli |
 | @babel/helper-string-parser | 7.29.11 | MIT | desktop |
 | @babel/helper-validator-identifier | 7.29.7 | MIT | desktop |
 | @babel/parser | 7.29.11 | MIT | desktop |
+| @babel/runtime | 7.29.17 | MIT | desktop |
 | @babel/types | 7.29.11 | MIT | desktop |
 | @braintree/sanitize-url | 7.1.2 | MIT | desktop |
 | @chevrotain/cst-dts-gen | 13.2.0 | Apache-2.0 | desktop |
@@ -26,6 +28,7 @@ Généré par `npm run licenses`. 249 paquets regroupés dans les bundles. Texte
 | @kurkle/color | 0.3.4 | MIT | desktop |
 | @lobehub/icons-static-svg | 1.95.1 | MIT | desktop |
 | @mermaid-js/parser | 2.0.1 | MIT | desktop |
+| @opentelemetry/api | 1.10.0 | Apache-2.0 | desktop |
 | @primeuix/styled | 0.7.4 | MIT | desktop |
 | @primeuix/styles | 2.0.3 | MIT | desktop |
 | @primeuix/themes | 2.0.3 | MIT | desktop |
@@ -40,6 +43,7 @@ Généré par `npm run licenses`. 249 paquets regroupés dans les bundles. Texte
 | @shikijs/themes | 4.5.0 | MIT | desktop |
 | @shikijs/types | 4.5.0 | MIT | desktop |
 | @shikijs/vscode-textmate | 10.1.0 | MIT | desktop |
+| @stablelib/base64 | 1.0.1 | MIT | desktop |
 | @tailwindcss/browser | 4.3.4 | MIT | desktop |
 | @types/d3 | 7.4.3 | MIT | desktop |
 | @types/d3-array | 3.2.2 | MIT | desktop |
@@ -162,6 +166,7 @@ Généré par `npm run licenses`. 249 paquets regroupés dans les bundles. Texte
 | es-toolkit | 1.53.0 | MIT | desktop, cli |
 | escape-string-regexp | 2.0.0 | MIT | cli |
 | estree-walker | 2.0.2 | MIT | desktop |
+| fast-sha256 | 1.3.0 | Unlicense | desktop |
 | get-east-asian-width | 1.7.0 | MIT | cli |
 | hachure-fill | 0.5.2 | MIT | desktop |
 | hast-util-to-html | 9.0.5 | MIT | desktop |
@@ -175,6 +180,7 @@ Généré par `npm run licenses`. 249 paquets regroupés dans les bundles. Texte
 | internmap | 1.0.1 | ISC | desktop |
 | is-fullwidth-code-point | 5.1.0 | MIT | cli |
 | is-in-ci | 2.0.0 | MIT | cli |
+| json-schema-to-ts | 3.1.1 | MIT | desktop |
 | katex | 0.19.0 | MIT | desktop |
 | katex | 0.18.10 | MIT | desktop |
 | khroma | 2.1.0 | MIT | desktop |
@@ -227,6 +233,7 @@ Généré par `npm run licenses`. 249 paquets regroupés dans les bundles. Texte
 | source-map-js | 1.2.2 | BSD-3-Clause | desktop |
 | space-separated-tokens | 2.0.2 | MIT | desktop |
 | stack-utils | 2.0.6 | MIT | cli |
+| standardwebhooks | 1.3.0 | MIT | desktop |
 | string-width | 8.3.0 | MIT | cli |
 | stringify-entities | 4.0.4 | MIT | desktop |
 | strip-ansi | 7.2.0 | MIT | cli |
@@ -235,6 +242,7 @@ Généré par `npm run licenses`. 249 paquets regroupés dans les bundles. Texte
 | terminal-size | 4.0.1 | MIT | cli |
 | tinyexec | 1.3.1 | MIT | desktop |
 | trim-lines | 3.0.1 | MIT | desktop |
+| ts-algebra | 2.0.0 | MIT | desktop |
 | ts-dedent | 2.3.0 | MIT | desktop |
 | type-fest | 5.10.0 | (MIT OR CC0-1.0) | cli |
 | uc.micro | 3.0.0 | MIT | desktop |

@@ -4,6 +4,15 @@ Toutes les modifications visibles sont listées ici, de la plus récente à la p
 
 ## Non publié
 
+- **Fournisseur Claude API (Anthropic)** : nouvelle connexion « Claude API (Anthropic) » pour utiliser une clé créée dans la Claude Console (platform.claude.com › API keys), passée par le SDK officiel `@anthropic-ai/sdk`.
+  - Le catalogue de modèles est importé depuis l'API, avec fenêtre de contexte, sortie maximale, vision et niveaux de réflexion propres à chaque modèle. Les modèles retirés sont ignorés.
+  - La réflexion est adaptative, son résumé s'affiche pendant la génération, et les niveaux (Faible à Maximale) règlent l'effort. « Désactivée » n'est proposé que pour les modèles qui l'acceptent.
+  - Les outils, les images (y compris celles renvoyées par un outil) et la boucle d'agent sont pris en charge. Les blocs de réflexion sont renvoyés pendant une boucle d'outils, avec la protection de l'API contre un historique modifié.
+  - Le cache de prompt est automatique. Les jetons lus en cache et les jetons de réflexion sont comptés.
+  - La température n'est pas envoyée : la version actuelle de l'API la refuse. Le champ est masqué pour cette connexion.
+  - Un refus du modèle est signalé dans la réponse avec sa catégorie. Une surcharge de l'API (529) est réessayée.
+- **Moteur arrêté par le trousseau Linux** : quand `secret-tool` se terminait sans lire son entrée, l'erreur d'écriture n'était pas interceptée et arrêtait tout le moteur, par exemple à l'enregistrement d'une clé API. Même correction pour les appels à git et à l'assistant UI Automation de Windows.
+
 - **Release publiée par la CI** : le workflow manuel `Release` publie directement la release GitHub comme version normale (« Latest »), y compris pour une version alpha, au lieu d'un brouillon à publier à la main. Une case permet encore de la marquer pre-release. Les mises à jour intégrées la voient dès la fin du workflow. Le brouillon reste disponible au choix, et une version déjà publiée n'est jamais remplacée.
 
 ## 3.0.0-alpha.40 — 2026-12-07

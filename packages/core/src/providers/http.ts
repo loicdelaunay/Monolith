@@ -127,6 +127,36 @@ export class HttpClient {
     return response;
   }
 
+  /**
+   * `fetch` pour les SDK qui traitent eux-mêmes les statuts HTTP (Claude) : même journalisation et
+   * même complétion de la chaîne de certificats que `request`, sans classement des erreurs.
+   */
+  readonly fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const started = performance.now();
+    const target = safeTarget(url);
+    let response: Response;
+    try {
+      try {
+        response = await fetch(input, init);
+      } catch (error) {
+        if (init?.signal?.aborted || !isMissingIssuer(tlsErrorCode(error)) || !(await completeCertificateChain(url, init?.signal ?? undefined))) throw error;
+        this.logger.info('network', 'Chaîne de certificats complétée (intermédiaire téléchargé)', target);
+        response = await fetch(input, init);
+      }
+    } catch (error) {
+      const ms = Math.round(performance.now() - started);
+      if (init?.signal?.aborted) this.logger.info('network', 'Requête annulée', { ...target, ms });
+      else {
+        const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+        this.logger.warn('network', 'Fournisseur injoignable', { ...target, ms, detail: cause?.code ?? cause?.message ?? (error as Error).message });
+      }
+      throw error;
+    }
+    this.logger.info('network', 'Réponse', { ...target, status: response.status, ms: Math.round(performance.now() - started) });
+    return response;
+  };
+
   async json<T>(url: string, options: RequestOptions): Promise<T> {
     const r = await this.request(url, options);
     const text = await r.text();

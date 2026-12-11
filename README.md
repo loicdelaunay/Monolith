@@ -123,7 +123,7 @@ Browser, screenshot and desktop-control skills need the desktop app; keyboard an
 
 | Area | Capabilities |
 | --- | --- |
-| **Models and providers** | OpenAI and any OpenAI-compatible endpoint, DeepSeek, OpenRouter, Groq, Mistral, NVIDIA, Z.ai, Google AI Studio (native Gemini), Vertex AI (ADC, service account, Google Cloud API key with a project, or Express key), Ollama, LM Studio, llama.cpp. ACP agents: **OpenAI Subscription** (ChatGPT Plus / Pro through Codex), Claude Code, Gemini CLI, OpenCode. A composite model can coordinate an orchestrator with specialists. |
+| **Models and providers** | Claude API (Anthropic, native), OpenAI and any OpenAI-compatible endpoint, DeepSeek, OpenRouter, Groq, Mistral, NVIDIA, Z.ai, Google AI Studio (native Gemini), Vertex AI (ADC, service account, Google Cloud API key with a project, or Express key), Ollama, LM Studio, llama.cpp. ACP agents: **OpenAI Subscription** (ChatGPT Plus / Pro through Codex), Claude Code, Gemini CLI, OpenCode. A composite model can coordinate an orchestrator with specialists. |
 | **Local models** | Hugging Face GGUF catalog with memory estimates, resumable SHA-256-verified downloads, and a llama.cpp engine started on demand. |
 | **Projects and conversations** | Several source folders per project, concurrent conversations, queued messages and mid-generation instructions, branching, "resume here", goals, templates, automatic naming and Markdown export. |
 | **Chat** | Robust streaming, Markdown, highlighted code, Mermaid and LaTeX, HTML previews, interactive HTML blocks with Tailwind and Chart.js, attachments, reasoning levels declared per model, exact or estimated token counters, a context gauge and compaction. |
@@ -136,7 +136,7 @@ Browser, screenshot and desktop-control skills need the desktop app; keyboard an
 
 1. Download the [GUI release](https://github.com/loicdelaunay/Monolith/releases/tag/v3.0.0-alpha.40). On Windows, take the **portable zip** (`MonolithHarness-v3.0.0-alpha.40-win-x64.zip`) or the **installer** (`…-win-x64.exe`). Linux packages are not published for now.
 2. With the zip, extract it into a **writable folder** and run <code>Monolith.exe</code>. The app keeps its data in <code>data/</code> beside the executable, so the whole folder can be moved or copied while the app is closed.
-3. Open **Settings → Providers**, add a provider and its API key or endpoint — or connect your ChatGPT subscription, Vertex AI, or a local model — then **Test connection** and choose the models to enable.
+3. Open **Settings → Providers**, add a provider and its API key or endpoint — for example a Claude API key from the Claude Console, or connect your ChatGPT subscription, Vertex AI, or a local model — then **Test connection** and choose the models to enable.
 4. Create a project, attach the folders you want to share with its conversations, pick a mode in the quick settings and start a conversation.
 
 The CLI is a single file for **Node.js 24**: run <code>node MonolithHarness-CLI-v3.0.0-alpha.40-node24.mjs</code> in a terminal (`--help` lists the options, `-p "…"` answers once without the interactive interface). It uses the same engine and the same kind of data folder as the desktop app.

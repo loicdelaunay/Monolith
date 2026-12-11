@@ -112,7 +112,7 @@ ProviderAdapter
         StreamEvent = text | reasoning | toolCallDelta | usage | finish | error
 ```
 
-Adaptateurs : OpenAI-compatible (base de OpenRouter, Groq, Mistral, NVIDIA, Z.ai, DeepSeek, modèles locaux llama.cpp), Gemini (AI Studio), Vertex AI (ADC/OAuth/clé, Express), OpenCode, ACP (agents externes), composite (orchestrateur + spécialistes).
+Adaptateurs : Claude API (Anthropic, SDK officiel `@anthropic-ai/sdk`), OpenAI-compatible (base de OpenRouter, Groq, Mistral, NVIDIA, Z.ai, DeepSeek, modèles locaux llama.cpp), Gemini (AI Studio), Vertex AI (ADC/OAuth/clé, Express), OpenCode, ACP (agents externes), composite (orchestrateur + spécialistes).
 
 **GenerationRunner** :
 

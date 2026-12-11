@@ -21,6 +21,7 @@ export const KINDS_WITHOUT_BASE_URL = ['vertex', 'acp', 'opencode', 'composite',
  */
 export const PROVIDER_PRESETS: ProviderPreset[] = [
   { id: 'openai', kind: 'openai-compatible', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyRequired: true, keyUrl: 'https://platform.openai.com/api-keys', docsUrl: 'https://platform.openai.com/docs/api-reference/chat', available: true },
+  { id: 'anthropic', kind: 'anthropic', name: 'Claude API (Anthropic)', baseUrl: 'https://api.anthropic.com', keyRequired: true, keyUrl: 'https://platform.claude.com/keys/api-keys', docsUrl: 'https://platform.claude.com/docs/en/api/messages/create', available: true },
   { id: 'deepseek', kind: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', keyRequired: true, keyUrl: 'https://platform.deepseek.com/api_keys', docsUrl: 'https://api-docs.deepseek.com/', available: true },
   { id: 'openrouter', kind: 'openai-compatible', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyRequired: true, keyUrl: 'https://openrouter.ai/keys', docsUrl: 'https://openrouter.ai/docs', available: true },
   { id: 'gemini-openai', kind: 'openai-compatible', name: 'Google AI Studio (compatibilité OpenAI)', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyRequired: true, keyUrl: 'https://aistudio.google.com/apikey', docsUrl: 'https://ai.google.dev/gemini-api/docs/openai', available: true },

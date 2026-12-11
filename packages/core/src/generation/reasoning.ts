@@ -5,12 +5,14 @@ import { HarnessError, type ModelCapabilities, type ReasoningLevel, type Reasoni
  *  - `reasoning_effort` : paramètre OpenAI (repris par Google AI Studio, Groq…) ;
  *  - `openrouter` : objet `reasoning` d'OpenRouter (`effort` ou `enabled`) ;
  *  - `thinking` : interrupteur `thinking.type` (Z.ai), sans intensités ;
- *  - `gemini` : `thinkingConfig` natif (budget ou niveau selon la génération du modèle).
+ *  - `gemini` : `thinkingConfig` natif (budget ou niveau selon la génération du modèle) ;
+ *  - `anthropic` : `thinking` et `output_config.effort` de l'API Claude (selon les capacités du modèle).
  */
-export type ReasoningTransport = 'reasoning_effort' | 'openrouter' | 'thinking' | 'gemini';
+export type ReasoningTransport = 'reasoning_effort' | 'openrouter' | 'thinking' | 'gemini' | 'anthropic';
 
 export function transportFor(preset: string): ReasoningTransport {
   if (preset === 'gemini' || preset === 'vertex') return 'gemini';
+  if (preset === 'anthropic') return 'anthropic';
   if (preset === 'openrouter') return 'openrouter';
   if (preset === 'zai') return 'thinking';
   return 'reasoning_effort';
@@ -39,6 +41,12 @@ const DOCUMENTED: DocumentedRule[] = [
   { presets: ['gemini', 'vertex'], model: /^gemini-3(\.\d+)?-pro/, levels: ['low', 'high'] },
   { presets: ['gemini', 'vertex'], model: /^gemini-3(\.\d+)?-flash/, levels: ['minimal', 'low', 'medium', 'high'] },
   { presets: ['zai'], model: /^glm-(4\.[5-9]|[5-9])/, levels: ['none', 'on'] },
+  // Claude, quand le catalogue ne déclare pas les capacités (passerelle) : réflexion impossible à couper
+  // sur Opus 5.5, Fable et Mythos ; Sonnet 5.5 la réduit aux appels d'outils (`between_tools`).
+  { presets: ['anthropic'], model: /^claude-(opus-5-5|fable-|mythos-)/, levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { presets: ['anthropic'], model: /^claude-(opus-5|sonnet-5|haiku-5-5|opus-4-[78])/, levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
+  { presets: ['anthropic'], model: /^claude-(opus|sonnet)-4-6/, levels: ['none', 'low', 'medium', 'high', 'max'] },
+  { presets: ['anthropic'], model: /^claude-haiku-4-5/, levels: ['none', 'low', 'medium', 'high'] },
 ];
 
 export function documentedLevels(preset: string, modelId: string): ReasoningLevel[] {
@@ -74,6 +82,10 @@ function payload(level: ReasoningLevel, transport: ReasoningTransport): { body: 
       // Traduit par l'adaptateur Gemini en thinkingBudget (2.5) ou thinkingLevel (3).
       if (level === 'on') return null;
       return { body: { gemini_thinking: level }, parameter: level === 'none' ? 'thinkingConfig.thinkingBudget=0' : `thinkingConfig (${level})` };
+    case 'anthropic':
+      // Traduit par l'adaptateur Claude en `thinking` et `output_config.effort` selon le modèle.
+      if (level === 'on') return null;
+      return { body: { claude_reasoning: level }, parameter: level === 'none' ? 'thinking désactivée' : `effort ou budget de réflexion (${level})` };
   }
 }
 

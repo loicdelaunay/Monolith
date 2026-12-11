@@ -190,6 +190,7 @@ export type ProviderKind =
   | 'deepseek'
   | 'gemini'
   | 'vertex'
+  | 'anthropic'
   | 'opencode'
   | 'acp'
   | 'local'

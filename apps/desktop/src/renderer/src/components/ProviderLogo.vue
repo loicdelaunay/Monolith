@@ -14,6 +14,7 @@ import lmstudio from '@lobehub/icons-static-svg/icons/lmstudio.svg?raw';
 import opencode from '@lobehub/icons-static-svg/icons/opencode.svg?raw';
 import geminicli from '@lobehub/icons-static-svg/icons/geminicli-color.svg?raw';
 import claudecode from '@lobehub/icons-static-svg/icons/claudecode-color.svg?raw';
+import claude from '@lobehub/icons-static-svg/icons/claude-color.svg?raw';
 
 /**
  * Logos des fournisseurs (Lobe Icons, MIT ; marques de leurs propriétaires), intégrés au bundle :
@@ -39,6 +40,7 @@ const SVG: Record<string, string> = {
   opencode,
   'gemini-cli': geminicli,
   'claude-code': claudecode,
+  anthropic: claude,
 };
 const BADGES: Record<string, { label: string; color: string }> = {
   llamacpp: { label: 'LC', color: '#8a5a2b' },

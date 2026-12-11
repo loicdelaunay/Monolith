@@ -1219,6 +1219,9 @@ export const en: Messages = {
       saveConnection: 'Save connection',
       revert: 'Revert changes',
       httpWarning: 'Unencrypted (http) connection to a remote host: the key would travel in clear text.',
+      claude: {
+        keyHint: 'Key created in the Claude Console (platform.claude.com › API keys), starting with sk-ant-. It is encrypted on this computer.',
+      },
       google: {
         title: 'Google Cloud',
         project: 'Google Cloud project',

@@ -441,6 +441,7 @@ function removeModel(m: ProviderModel) {
                 <Button v-if="provider.hasKey" :label="t('common.cancel')" severity="secondary" text @click="(replacingKey = false), (newKey = '')" />
               </div>
               <p v-if="jsonKey" class="mh-hint">{{ t('settings.providers.google.serviceAccountHint') }}</p>
+              <p v-else-if="!provider.hasKey && kind === 'anthropic'" class="mh-hint">{{ t('settings.providers.claude.keyHint') }}</p>
               <p v-else-if="!provider.hasKey" class="mh-hint">{{ preset?.keyRequired ? '' : t('settings.providers.keyOptional') }}</p>
             </template>
             <a v-if="preset?.keyUrl" href="#" class="link small" @click.prevent="host.openExternal(preset.keyUrl)">{{ t('settings.providers.getKey') }} <i class="pi pi-external-link" /></a>
@@ -539,7 +540,8 @@ function removeModel(m: ProviderModel) {
               <label :for="`pit-${provider.id}`">{{ t('settings.providers.idleTimeout') }}</label>
               <InputNumber :input-id="`pit-${provider.id}`" v-model="form.idleTimeoutSec" :min="10" :max="1800" show-buttons :allow-empty="false" />
             </div>
-            <div class="mh-field">
+            <!-- API Claude : la température n'est plus acceptée (version d'API 2026-10-21). -->
+            <div v-if="kind !== 'anthropic'" class="mh-field">
               <label :for="`ptemp-${provider.id}`">{{ t('settings.providers.temperature') }}</label>
               <InputNumber :input-id="`ptemp-${provider.id}`" v-model="form.temperature" :min="0" :max="2" :step="0.1" :min-fraction-digits="1" :max-fraction-digits="2" :placeholder="t('settings.providers.temperatureDefault')" />
             </div>
@@ -548,7 +550,7 @@ function removeModel(m: ProviderModel) {
               <InputNumber :input-id="`pmax-${provider.id}`" v-model="form.maxOutputTokens" :min="1" :max="1000000" :placeholder="t('settings.providers.temperatureDefault')" />
             </div>
           </div>
-          <div class="mh-switch-row">
+          <div v-if="kind !== 'anthropic'" class="mh-switch-row">
             <label :for="`psu-${provider.id}`">{{ t('settings.providers.streamUsage') }}</label>
             <ToggleSwitch :input-id="`psu-${provider.id}`" v-model="form.streamUsage" />
           </div>

@@ -36,6 +36,9 @@ function run(cmd: string, args: string[], input: string, timeoutMs = 15_000): Pr
       clearTimeout(timer);
       resolve({ code: code ?? -1, stdout, stderr });
     });
+    // Un programme qui se termine sans lire son entrée (secret-tool --version…) ferme le tube :
+    // sans ce gestionnaire, l'EPIPE serait une exception non interceptée qui arrête le moteur.
+    child.stdin.on('error', () => undefined);
     child.stdin.end(input);
   });
 }

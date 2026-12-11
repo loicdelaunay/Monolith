@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "@monolith/contracts": "3.0.0-alpha.40",
     "undici": "7.30.1"
   }

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { KeyProtector } from '../src/index.ts';
+import { LibsecretProtector } from '../src/security/secrets.ts';
 import { tempHarness } from './helpers.ts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -124,5 +125,26 @@ describe('clé maître illisible (données copiées sur un autre poste)', () => 
     expect(backups(dir)).toHaveLength(1);
     expect(await b.harness.secrets.get(`provider:${p1.id}`)).toBe('sk-nouvelle-3333');
     expect(await b.harness.secrets.get(`provider:${p2.id}`)).toBe('sk-nouvelle-4444');
+  });
+});
+
+describe.runIf(process.platform === 'linux')('trousseau Linux (secret-tool)', () => {
+  it('un secret-tool qui ne lit pas son entrée n’arrête pas le moteur', async () => {
+    // Faux secret-tool qui se termine aussitôt : l'écriture de la clé sur son entrée lève EPIPE.
+    const bin = mkdtempSync(join(tmpdir(), 'mh-secret-tool-'));
+    cleanups.push(() => rmSync(bin, { recursive: true, force: true }));
+    writeFileSync(join(bin, 'secret-tool'), '#!/bin/sh\nexit 3\n');
+    chmodSync(join(bin, 'secret-tool'), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    cleanups.push(() => void (process.env.PATH = path));
+    const uncaught: Error[] = [];
+    const onUncaught = (e: Error) => uncaught.push(e);
+    process.on('uncaughtException', onUncaught);
+    cleanups.push(() => void process.off('uncaughtException', onUncaught));
+    // Clé de 1 Mo : bien plus que le tampon d'un tube, l'écriture échoue forcément.
+    await expect(new LibsecretProtector().protect(Buffer.alloc(1 << 20, 7), 'k')).rejects.toThrow(/secret-tool store : 3/);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(uncaught).toEqual([]);
   });
 });

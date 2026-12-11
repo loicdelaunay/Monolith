@@ -67,6 +67,7 @@ import { HttpClient } from './providers/http.ts';
 import { trustSystemCertificates } from './net/certificates.ts';
 import { OpenAICompatibleAdapter } from './providers/openai-compatible.ts';
 import { GeminiAdapter } from './providers/gemini.ts';
+import { AnthropicAdapter } from './providers/anthropic.ts';
 import { GoogleAuth } from './providers/google-auth.ts';
 import { AcpAdapter } from './providers/acp.ts';
 import { CompositeAdapter } from './providers/composite.ts';
@@ -190,6 +191,7 @@ export class Harness {
       ['deepseek', new OpenAICompatibleAdapter('deepseek', http)],
       ['gemini', new GeminiAdapter('gemini', http, googleAuth)],
       ['vertex', new GeminiAdapter('vertex', http, googleAuth)],
+      ['anthropic', new AnthropicAdapter(http)],
       ['acp', new AcpAdapter()],
       ['composite', composite],
     ]);

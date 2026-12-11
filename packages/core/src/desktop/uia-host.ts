@@ -200,6 +200,8 @@ export class UiaDriver implements DesktopDriver {
       if (this.proc === proc) this.kill(e);
     };
     proc.on('error', (e) => fail(new Error(`PowerShell indisponible : ${e.message}`)));
+    // Écrire vers un assistant déjà terminé lève EPIPE sur stdin : l'arrêt est signalé par « exit ».
+    proc.stdin.on('error', () => undefined);
     proc.on('exit', () => fail(new Error(`Assistant UI Automation terminé.${stderr ? ` ${stderr.trim().split('\n').at(-1)}` : ''}`)));
     const startTimer = setTimeout(() => fail(new Error('Démarrage de l’assistant UI Automation trop long.')), STARTUP_MS);
     return ready;
