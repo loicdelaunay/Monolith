@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.42 — 2026-12-11
 
 - **Moins de requêtes relues hors cache** : le début de chaque requête reste identique d'un tour à l'autre, pour que les fournisseurs (Claude, OpenAI, Gemini, DeepSeek, modèles locaux) le relisent depuis leur cache au lieu de le refacturer au tarif plein.
   - Les outils des serveurs MCP et de Chrome gardent un ordre fixe, quel que soit l'ordre de connexion des serveurs.
