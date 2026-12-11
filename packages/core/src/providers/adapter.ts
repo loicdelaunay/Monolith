@@ -89,6 +89,12 @@ export interface ChatRequest {
    * Les fournisseurs à cache explicite n'y écrivent pas (l'écriture est facturée plus cher qu'une lecture).
    */
   oneShot?: boolean;
+  /**
+   * Requête dérivée de la conversation (compactage) : même préfixe que ses requêtes, suivi d'une demande
+   * propre. Les fournisseurs à cache explicite relisent les entrées déjà écrites sans en créer de nouvelles,
+   * sauf en fin de requête quand la précédente date de moins de 5 minutes (`recent`).
+   */
+  fork?: { recent: boolean };
 }
 
 /** Événements normalisés produits par tous les adaptateurs. */

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { parseSkillFile } from '../tools/knowledge.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   HarnessError,
   type AttachmentRef,
@@ -61,7 +61,7 @@ import { ProviderError } from '../providers/http.ts';
 import { redact } from '../security/redact.ts';
 import { decideRetry } from './retry.ts';
 import { isDraftTool, ToolDrafts } from './tool-drafts.ts';
-import { buildHistory, buildSystemPrompt, CANVAS_MODE, compactionCut, compactionLimit, countImages, DEFAULT_MAX_IMAGES, estimateRequestTokens, imageLimitRejection, INTERACTIVE_BLOCKS, transcriptText, visibleOutput } from './prompt.ts';
+import { buildHistory, buildSystemPrompt, CANVAS_MODE, compactionCut, compactionLimit, countImages, DEFAULT_MAX_IMAGES, estimateRequestTokens, imageLimitRejection, INTERACTIVE_BLOCKS, plainText, transcriptText, visibleOutput } from './prompt.ts';
 import { isReasoningRejection, lightestLevel, planReasoning, transportFor } from './reasoning.ts';
 import { estimateTokens, sleep } from '../util.ts';
 
@@ -176,6 +176,8 @@ export class GenerationRunner {
   private readonly continuing = new Set<Promise<unknown>>();
   /** Bloc des mémoires figé par conversation (voir memoryBlock). */
   private readonly memoryBlocks = new Map<Id, { key: string; items: { id: Id; updatedAt: string }[]; block: string }>();
+  /** Dernière requête de chat par conversation : décide si le compactage peut relire son cache. */
+  private readonly lastChat = new Map<Id, { at: number; prefix: string; input: number; cached: number }>();
 
   constructor(private readonly deps: GenerationDeps) {
     deps.conversations.isGenerating = (id) => this.active.has(id);
@@ -975,6 +977,7 @@ export class GenerationRunner {
         ? { inputTokens: apiUsage.inputTokens, outputTokens: apiUsage.outputTokens, cachedInputTokens: apiUsage.cachedInputTokens, reasoningTokens: apiUsage.reasoningTokens, estimated: false }
         : { inputTokens: estimateRequestTokens(request.messages), outputTokens: estimateTokens(roundText + calls.map((c) => c.arguments).join('')), cachedInputTokens: null, reasoningTokens: null, estimated: true };
       usage.finish(usageId, { firstTokenMs: roundFirst, ...roundUsage, status: roundStatus });
+      if (roundStatus === 'ok' && !roundUsage.estimated && roundUsage.inputTokens) this.noteChat(job.conversationId, request, roundUsage.inputTokens, roundUsage.cachedInputTokens ?? 0);
       // Vitesse : temps de génération du tour seulement. Réflexion non transmise (comptée dans les tokens
       // de sortie) ou tour sans texte : depuis l'envoi de la requête ; sinon depuis le premier token.
       const streamedReasoning = parts.slice(roundStart).some((p) => p.type === 'reasoning');
@@ -1365,12 +1368,13 @@ export class GenerationRunner {
   }
 
   private async collect(ctx: Pick<JobContext, 'adapter' | 'conn' | 'provider'>, input: ChatRequest, kind: UsageRecord['kind'], conversation: Conversation, signal: AbortSignal): Promise<string> {
-    const request: ChatRequest = { ...input, oneShot: true };
+    // Requête dérivée de la conversation : son préfixe doit rester celui des requêtes de chat (cache).
+    const request: ChatRequest = input.fork ? input : { ...input, oneShot: true };
     try {
       return await this.collectOnce(ctx, request, kind, conversation, signal);
     } catch (e) {
       // Niveau de réflexion réduit refusé par le fournisseur : une seule nouvelle requête en Auto.
-      if (request.extraBody && Object.keys(request.extraBody).length && e instanceof ProviderError && isReasoningRejection(e.status, e.body)) {
+      if (!request.fork && request.extraBody && Object.keys(request.extraBody).length && e instanceof ProviderError && isReasoningRejection(e.status, e.body)) {
         return this.collectOnce(ctx, { ...request, reasoningLevel: 'auto', extraBody: {} }, kind, conversation, signal);
       }
       throw e;
@@ -1384,11 +1388,13 @@ export class GenerationRunner {
     let reasoning = '';
     let firstTokenMs: number | null = null;
     let api: Extract<StreamEvent, { type: 'usage' }> | null = null;
+    let toolCalls = 0;
     try {
       for await (const ev of ctx.adapter.stream(ctx.conn, request, signal)) {
         if (ev.type === 'text') text += ev.text;
         else if (ev.type === 'reasoning') reasoning += ev.text;
         else if (ev.type === 'usage') api = ev;
+        else if (ev.type === 'tool_call' || ev.type === 'tool_call_delta') toolCalls++;
         if ((ev.type === 'text' || ev.type === 'reasoning') && firstTokenMs === null) firstTokenMs = performance.now() - started;
       }
     } catch (e) {
@@ -1404,7 +1410,16 @@ export class GenerationRunner {
       estimated: !api,
       status: 'ok',
     });
+    // Requête dérivée (outils de la conversation fournis) : un appel d'outil n'est pas la réponse demandée.
+    if (toolCalls) throw new HarnessError('provider_stream', 'Le modèle a appelé un outil au lieu de répondre');
     return text;
+  }
+
+  /** Retient la dernière requête de chat réussie : préfixe (modèle, outils, instructions, réflexion) et part relue en cache. */
+  private noteChat(conversationId: Id, request: ChatRequest, input: number, cached: number): void {
+    this.lastChat.delete(conversationId);
+    this.lastChat.set(conversationId, { at: Date.now(), prefix: prefixPrint(request), input, cached });
+    if (this.lastChat.size > 200) this.lastChat.delete(this.lastChat.keys().next().value!);
   }
 
   // ---------------------------------------------------------------------------
@@ -1592,6 +1607,56 @@ export class GenerationRunner {
     if (cut === null) return null;
     const slice = all.filter((m) => m.seq <= cut && (!previous || m.seq > previous.upToSeq));
     if (slice.length === 0) return null;
+    const summary =
+      (await this.summarizeFromCache(ctx, conversation, all, cut, previous !== null, tokensBefore, excludeMessageId, signal)) ||
+      (await this.summarizeTranscript(ctx, conversation, slice, previous, signal));
+    if (!summary) throw new HarnessError('provider_stream', 'Le modèle a renvoyé un résumé vide');
+    return compactions.add({ conversationId: conversation.id, upToSeq: cut, summary, model: ctx.snapshot.model, estimatedTokensBefore: tokensBefore, trigger });
+  }
+
+  /**
+   * Résumé demandé à la suite de la conversation elle-même : mêmes modèle, outils, instructions, réflexion et
+   * historique que ses requêtes, suivis de la demande de résumé. Le fournisseur relit son cache au lieu de
+   * facturer la conversation au prix plein, et le modèle voit aussi les résultats d'outils. Seulement si la
+   * dernière requête de chat, récente, a été relue en cache avec le même préfixe : sinon la conversation
+   * entière serait facturée au prix plein (ou plus, en écriture), plus cher que sa transcription. Chaîne vide
+   * si la requête n'est pas faite ou échoue (résumé de la transcription à la place).
+   */
+  private async summarizeFromCache(ctx: JobContext, conversation: Conversation, all: Message[], cut: number, hasPrevious: boolean, tokensBefore: number, excludeMessageId: Id | null, signal: AbortSignal): Promise<string> {
+    const last = this.lastChat.get(conversation.id);
+    if (!last || ctx.provider.kind === 'acp' || ctx.provider.kind === 'composite') return '';
+    const age = Date.now() - last.at;
+    // Cache relu pour au moins la moitié de la requête ; durée de vie : 1 h pour Claude (points longue durée),
+    // quelques minutes ailleurs (cache implicite).
+    if (age > (ctx.provider.kind === 'anthropic' ? 55 : 5) * 60_000 || last.cached < last.input / 2) return '';
+    // Place pour la demande et le résumé.
+    if (ctx.contextWindow && tokensBefore > compactionLimit(ctx.contextWindow, ctx.snapshot.maxOutputTokens, 100)) return '';
+    const { request } = this.buildRequest(ctx, excludeMessageId);
+    // Mode, outils, instructions ou réflexion changés depuis : plus rien n'est en cache.
+    if (prefixPrint(request) !== last.prefix) return '';
+    const kept = all.find((m) => m.seq > cut);
+    const text = kept ? plainText(kept).replace(/\s+/g, ' ').trim() : '';
+    const files = kept ? kept.parts.flatMap((p) => (p.type === 'attachment' ? [p.attachment.name] : [])) : [];
+    const start = text ? `qui commence par « ${text.length > 120 ? `${text.slice(0, 119).trimEnd()}…` : text} »` : files.length ? `avec les pièces jointes ${files.join(', ')}` : 'suivant';
+    const keep = ctx.settings.chat.compactKeepTurns;
+    const instruction = [
+      '[Demande de Monolith, pas de l’utilisateur] La conversation approche de la limite du contexte et va être compactée.',
+      `Rédige le résumé qui remplacera ${hasPrevious ? 'le résumé des échanges antérieurs figurant dans tes instructions et ' : ''}tous les échanges ci-dessus situés avant le message de l’utilisateur ${start} : ce message et ceux qui le suivent (${keep} dernier${keep > 1 ? 's' : ''} échange${keep > 1 ? 's' : ''}) resteront visibles intégralement, ne les résume pas.`,
+      'Conserve : objectifs, faits établis, décisions, contraintes, noms de fichiers, extraits de code ou valeurs indispensables (y compris ceux tirés des résultats d’outils), questions ouvertes. Écris dans la langue de la conversation, de façon structurée et concise (500 mots maximum).',
+      'Réponds uniquement par le résumé, sans appeler d’outil ni répondre aux demandes de la conversation.',
+    ].join('\n\n');
+    const fork: ChatRequest = { ...request, messages: [...request.messages, { role: 'user', content: instruction }], fork: { recent: age < 270_000 } };
+    try {
+      return (await this.collect(ctx, fork, 'compaction', conversation, signal)).trim();
+    } catch (e) {
+      if (signal.aborted) throw e;
+      this.deps.logger.warn('compaction', 'Résumé depuis le cache impossible : résumé de la transcription', { error: (e as Error).message });
+      return '';
+    }
+  }
+
+  /** Résumé d'une transcription (textes et appels d'outils, sans leurs résultats), dans une requête à part. */
+  private async summarizeTranscript(ctx: JobContext, conversation: Conversation, slice: Message[], previous: Compaction | null, signal: AbortSignal): Promise<string> {
     const transcript = slice
       .map((m) => {
         const files = m.parts.filter((p) => p.type === 'attachment').map((p) => (p as { attachment: AttachmentRef }).attachment.name);
@@ -1612,10 +1677,16 @@ export class GenerationRunner {
       temperature: null,
       maxOutputTokens: null,
     };
-    const summary = (await this.collect(ctx, request, 'compaction', conversation, signal)).trim();
-    if (!summary) throw new HarnessError('provider_stream', 'Le modèle a renvoyé un résumé vide');
-    return compactions.add({ conversationId: conversation.id, upToSeq: cut, summary, model: ctx.snapshot.model, estimatedTokensBefore: tokensBefore, trigger });
+    return (await this.collect(ctx, request, 'compaction', conversation, signal)).trim();
   }
+}
+
+/** Empreinte de ce qui précède l'historique (modèle, outils, instructions, réflexion) : un changement invalide tout le cache. */
+function prefixPrint(r: ChatRequest): string {
+  const system = r.messages[0]?.role === 'system' ? r.messages[0].content : null;
+  return createHash('sha256')
+    .update(JSON.stringify([r.model, r.tools ?? null, system, r.reasoningLevel, r.extraBody ?? null]))
+    .digest('base64url');
 }
 
 function userParts(text: string, attachments: AttachmentRef[]): MessagePart[] {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -182,7 +182,7 @@ describe('API Claude (SDK officiel)', () => {
     await h.call('projects.addFolder', { id: project.id, path: folder });
 
     let n = 0;
-    const mock = await mockProvider((req, _raw, res: ServerResponse) => {
+    const mock = await mockProvider((req, raw, res: ServerResponse) => {
       if (req.method === 'GET' && req.url?.startsWith('/v1/models')) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(req.url.startsWith('/v1/models/') ? OPUS_55 : { data: [OPUS_55, { ...HAIKU_45, id: 'claude-old', lifecycle: 'retired' }], has_more: false, first_id: OPUS_55.id, last_id: OPUS_55.id }));
@@ -190,6 +190,13 @@ describe('API Claude (SDK officiel)', () => {
       }
       n++;
       const start = (usage: Record<string, number>) => sse('message_start', { message: { id: `msg_${n}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage } });
+      const reply = (text: string) =>
+        sse('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }) +
+        sse('content_block_delta', { index: 0, delta: { type: 'text_delta', text } }) +
+        sse('content_block_stop', { index: 0 }) +
+        sse('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null, stop_details: null }, usage: { output_tokens: 8 } }) +
+        sse('message_stop', {});
+      if (String(raw).includes('[Demande de Monolith')) return void writeFragmented(res, start({ input_tokens: 30, output_tokens: 1, cache_read_input_tokens: 200, cache_creation_input_tokens: 0 }) + reply('RÉSUMÉ : README lu'), 13);
       const payload =
         n === 1
           ? start({ input_tokens: 40, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 100 }) +
@@ -278,6 +285,28 @@ describe('API Claude (SDK officiel)', () => {
     expect(naming.cache_control).toBeUndefined();
     expect(naming.system[0]!.cache_control).toBeUndefined();
     expect(naming.output_config).toEqual({ effort: 'low' });
+
+    // Compactage après une pause de 10 minutes : la demande de résumé suit la conversation (mêmes système,
+    // outils, réflexion et historique) et relit les points de cache 1 h déjà écrits, sans en écrire de
+    // nouveaux (le résumé change les instructions) ni marquer la fin de requête, expirée.
+    await h.call('settings.update', { chat: { compactKeepTurns: 1 } });
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 10 * 60_000);
+    try {
+      expect(await h.call('conversations.compact', { id: c.id })).toMatchObject({ summary: 'RÉSUMÉ : README lu' });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    const fork = mock.requests.map((r) => r.body as Body).find((b) => JSON.stringify(b ?? '').includes('[Demande de Monolith'))!;
+    expect(fork.system).toEqual(next.system);
+    expect(fork.tools).toEqual(next.tools);
+    expect(fork.thinking).toEqual(binding);
+    expect(fork.output_config).toEqual(next.output_config);
+    expect(fork.cache_control).toBeUndefined();
+    expect(fork.messages.slice(0, next.messages.length)).toEqual(next.messages.map((m, i) => (i === next.messages.length - 1 ? { ...m, content: m.content.map(({ cache_control: _, ...b }) => b) } : m)));
+    const marks = fork.messages.flatMap((m) => m.content.filter((b) => b.cache_control).map((b) => b.text));
+    expect(marks).toEqual(['Le README contient un titre.']);
+    expect(fork.messages.at(-1)!.content.at(-1)!.text).toContain('« Merci, et ensuite ? »');
   });
 
   it('erreurs de l’API : clé refusée, surcharge réessayée', async () => {

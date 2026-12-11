@@ -125,7 +125,7 @@ Un ✅ signifie que l'action est réellement exécutée par le moteur et couvert
 | Q-04 | Niveau rejeté retiré jusqu'à réévaluation | ✅ | ✅ | ⬜ | T2 | Niveau refusé mémorisé, retiré des choix jusqu’à « Actualiser les capacités » (test). |
 | Q-05 | Fenêtre de contexte / limite de sortie, auto ou personnalisée | ✅ | 🟡 | ⬜ | T2 | Par modèle : catalogue ou valeur personnalisée ; fenêtre et sortie distinctes. CLI : lecture seule. |
 | Q-06 | Compteurs API ou estimation signalée, tokens en cache | ✅ | ✅ | ⬜ | T1 | Compteurs API, cache, estimation signalée ; utilisation de la fenêtre de contexte en T2. |
-| Q-07 | Compactage manuel/auto, historique original conservé | 🟡 | 🟡 | ⬜ | T2 | Manuel et automatique, historique original conservé, noms des pièces jointes gardés ; préservation des échanges d’outils à vérifier en T3. |
+| Q-07 | Compactage manuel/auto, historique original conservé | 🟡 | 🟡 | ⬜ | T2 | Manuel et automatique, historique original conservé, noms des pièces jointes gardés ; résumé demandé à la suite de la conversation quand son cache est valable (résultats d’outils vus par le modèle), sinon résumé de la transcription. |
 | Q-08 | Streaming robuste aux fragments | ✅ | ✅ | ⬜ | T1 | Tests : découpage à chaque taille, UTF-8 et CRLF coupés. |
 | Q-09 | Retry configurable (transitoires + 400 JSON tronqué ciblé) | ✅ | ✅ | ⬜ | T1 | Tests : 503 puis succès, 400 ordinaire jamais retenté, 400 « JSON tronqué » retenté. |
 | Q-10 | Reprise des réponses interrompues, aucun outil rejoué | 🟡 | 🟡 | ⬜ | T3 | Aucun outil rejoué (retry bloqué dès qu’un appel est reçu ; appels interrompus marqués). Reprise automatique d’une réponse coupée : non implémentée. |

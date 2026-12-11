@@ -276,14 +276,16 @@ export function toClaude(messages: ChatMessage[], replayThinking: boolean, seed 
  * 5 minutes, la conversation jusqu'à la réponse précédente est relue au lieu d'être réécrite. Deux points
  * car un long tour d'outils éloigne la réponse précédente au-delà de la fenêtre de recherche de l'API.
  * Le marqueur automatique (5 minutes) reste en fin de requête, après ceux-ci comme l'API l'exige.
+ * `existing` : requête dérivée (compactage), seuls les points déjà écrits par les requêtes de la
+ * conversation sont marqués, pas la dernière réponse, qu'aucune n'a encore relue.
  */
-export function markStablePrefix(messages: Param[]): number {
+export function markStablePrefix(messages: Param[], existing = false): number {
   const ends: Anthropic.Beta.BetaTextBlockParam[] = [];
   for (const [i, m] of messages.entries()) {
     const last = Array.isArray(m.content) ? m.content.at(-1) : undefined;
     if (m.role === 'assistant' && messages[i + 1]?.role === 'user' && last?.type === 'text') ends.push(last);
   }
-  const marked = ends.slice(-2);
+  const marked = (existing ? ends.slice(0, -1) : ends).slice(-2);
   for (const b of marked) b.cache_control = LONG_CACHE;
   return marked.length;
 }
@@ -428,9 +430,12 @@ export class AnthropicAdapter implements ProviderAdapter {
     // Préfixe lié à la réflexion : modèle et outils (ensemble trié par nom), puis système et messages.
     const seed = JSON.stringify([request.model, [...(tools ?? [])].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))]);
     const { system, messages, prefixKey } = toClaude(request.messages, !!thinking && thinking.type !== 'disabled', seed);
-    // Requête ponctuelle (titre, compactage…) : rien ne la relira, écrire en cache coûterait 25 % de plus.
+    // Requête ponctuelle (titre, vérification…) : rien ne la relira, écrire en cache coûterait 25 % de plus.
     const cached = !request.oneShot;
-    if (cached) markStablePrefix(messages);
+    // Requête dérivée (compactage) : le résumé change les instructions, tout ce qu'elle écrirait serait perdu.
+    // Elle relit les points déjà écrits ; la fin de la requête précédente seulement si elle est récente.
+    if (cached) markStablePrefix(messages, !!request.fork);
+    const tail = cached && (!request.fork || request.fork.recent);
     // Réflexion rejouée : si l'historique a changé depuis (images retirées, outils modifiés), l'API l'écarte au
     // lieu de refuser la requête. Toujours envoyé en réflexion adaptative : un réglage `thinking` qui varie
     // d'une requête à l'autre invaliderait le cache de l'historique.
@@ -441,7 +446,7 @@ export class AnthropicAdapter implements ProviderAdapter {
       messages,
       stream: true,
       // Cache automatique (5 minutes) en fin de requête : chaque requête relit le préfixe de la précédente.
-      ...(cached ? { cache_control: { type: 'ephemeral' as const } } : {}),
+      ...(tail ? { cache_control: { type: 'ephemeral' as const } } : {}),
       // Outils et système en cache longue durée : relus après une pause et par les nouvelles conversations.
       ...(system ? { system: [{ type: 'text' as const, text: system, ...(cached ? { cache_control: LONG_CACHE } : {}) }] } : {}),
       ...(thinking ? { thinking: bound ? { ...thinking, block_binding: { prefix_mismatch_behavior: 'drop_block' } } : thinking } : {}),
