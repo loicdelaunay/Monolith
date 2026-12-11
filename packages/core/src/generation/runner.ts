@@ -62,10 +62,15 @@ import { redact } from '../security/redact.ts';
 import { decideRetry } from './retry.ts';
 import { isDraftTool, ToolDrafts } from './tool-drafts.ts';
 import { buildHistory, buildSystemPrompt, CANVAS_MODE, compactionCut, compactionLimit, countImages, DEFAULT_MAX_IMAGES, estimateRequestTokens, imageLimitRejection, INTERACTIVE_BLOCKS, transcriptText, visibleOutput } from './prompt.ts';
-import { isReasoningRejection, planReasoning, transportFor } from './reasoning.ts';
+import { isReasoningRejection, lightestLevel, planReasoning, transportFor } from './reasoning.ts';
 import { estimateTokens, sleep } from '../util.ts';
 
 const MAX_INPUT = 1_000_000;
+/**
+ * Fournisseurs qui acceptent bien plus de 8 images par requête (API Claude : 100, Gemini : plusieurs milliers,
+ * OpenAI : plusieurs centaines) : les images anciennes y sont retirées par lots (voir ImageLimit).
+ */
+const IMAGE_BATCH_PRESETS = new Set(['anthropic', 'gemini', 'vertex', 'openai']);
 const DELTA_FLUSH_MS = 32;
 /** Aperçu des fichiers en cours d'écriture : relu en entier à chaque envoi, donc moins souvent que le texte. */
 const DRAFT_FLUSH_MS = 100;
@@ -169,6 +174,8 @@ export class GenerationRunner {
   private readonly starting = new Set<Id>();
   /** Envois de la file en cours de démarrage (après la fin d'une génération). */
   private readonly continuing = new Set<Promise<unknown>>();
+  /** Bloc des mémoires figé par conversation (voir memoryBlock). */
+  private readonly memoryBlocks = new Map<Id, { key: string; items: { id: Id; updatedAt: string }[]; block: string }>();
 
   constructor(private readonly deps: GenerationDeps) {
     deps.conversations.isGenerating = (id) => this.active.has(id);
@@ -489,7 +496,7 @@ export class GenerationRunner {
       ...(this.deps.vision && ctx.settings.studio.visionFallback ? { describe: (id: number) => this.deps.vision!.cached(id) } : {}),
       compactedUpToSeq: latest?.upToSeq ?? null,
       // Limite apprise d'un refus du fournisseur ; sinon les images les plus récentes seulement.
-      imageLimit: ctx.caps?.maxImages != null ? { max: ctx.caps.maxImages, strict: true } : { max: DEFAULT_MAX_IMAGES, strict: false },
+      imageLimit: ctx.caps?.maxImages != null ? { max: ctx.caps.maxImages, strict: true } : { max: DEFAULT_MAX_IMAGES, strict: false, ...(IMAGE_BATCH_PRESETS.has(ctx.provider.preset) ? { step: DEFAULT_MAX_IMAGES } : {}) },
     });
     return {
       droppedImages: history.droppedImages,
@@ -506,13 +513,35 @@ export class GenerationRunner {
     };
   }
 
+  /**
+   * Mémoires de la lecture forcée, figées pour la conversation : les instructions ouvrent chaque requête, et
+   * une mémoire ajoutée entre deux tours (écriture forcée, autre conversation) ferait relire toute la
+   * conversation hors cache par le fournisseur. La liste est reprise après un compactage (les instructions
+   * changent de toute façon) ou si une mémoire affichée est modifiée, supprimée ou expirée.
+   */
+  private memoryBlock(ctx: JobContext, conversationId: Id): string {
+    const memory = this.deps.memory!;
+    const count = ctx.settings.memory.forcedReadCount;
+    const key = `${this.deps.compactions.latest(conversationId)?.id ?? 0}|${count}|${ctx.conversation.projectId ?? ''}`;
+    const frozen = this.memoryBlocks.get(conversationId);
+    if (frozen && frozen.key === key) {
+      const stamps = memory.stamps(frozen.items.map((m) => m.id));
+      if (frozen.items.every((m) => stamps.get(m.id) === m.updatedAt)) return frozen.block;
+    }
+    const items = memory.visible(conversationId, ctx.conversation.projectId, null, count);
+    const block = memory.promptBlock(items);
+    this.memoryBlocks.delete(conversationId);
+    this.memoryBlocks.set(conversationId, { key, items: items.map((m) => ({ id: m.id, updatedAt: m.updatedAt })), block });
+    // Conversations les plus anciennes oubliées au-delà de 200 (relues au besoin).
+    if (this.memoryBlocks.size > 200) this.memoryBlocks.delete(this.memoryBlocks.keys().next().value!);
+    return block;
+  }
+
   /** Mémoires (lecture initiale forcée) et skills personnalisés disponibles, présentés comme des données. */
   private extraSections(ctx: JobContext, conversationId: Id): string[] {
     const out: string[] = [];
     const s = ctx.settings;
-    if (this.deps.memory && s.memory.forcedRead && (s.skills.enabled.memory ?? true)) {
-      out.push(this.deps.memory.promptBlock(this.deps.memory.visible(conversationId, ctx.conversation.projectId, null, s.memory.forcedReadCount)));
-    }
+    if (this.deps.memory && s.memory.forcedRead && (s.skills.enabled.memory ?? true)) out.push(this.memoryBlock(ctx, conversationId));
     if ((s.subagents.mode === 'forced' || ctx.conversation.orchestration) && ctx.tools.some((t) => t.name === 'delegate_tasks')) {
       out.push('Délégation : découpe le travail en sous-tâches indépendantes et confie-les à des sous-agents avec delegate_tasks (en parallèle quand c’est possible), puis synthétise leurs rapports.');
     }
@@ -575,7 +604,7 @@ export class GenerationRunner {
         { role: 'system', content: 'Tu extrais des faits durables (préférences, décisions, contexte stable) utiles pour de futures conversations. Réponds uniquement par un tableau JSON [{"title": "...", "content": "...", "scope": "project" | "global" | "user"}], ou [] si rien ne mérite d’être retenu. Jamais de secrets.' },
         { role: 'user', content: `Utilisateur :\n${transcriptText(user).slice(0, 4000)}\n\nAssistant :\n${transcriptText(reply).slice(0, 6000)}` },
       ],
-      reasoningLevel: 'auto',
+      ...this.lightReasoning(ctx, ctx.snapshot.model),
       temperature: null,
       maxOutputTokens: null,
     };
@@ -1301,7 +1330,7 @@ export class GenerationRunner {
         { role: 'system', content: 'Tu compares un plan de travail à ce qui a réellement été fait. Réponds uniquement par un tableau JSON des numéros d’étapes terminées, par exemple [1, 2]. Ne compte une étape que si le compte rendu montre qu’elle est faite ; dans le doute, ne la compte pas.' },
         { role: 'user', content: `Plan :\n${display.items.map((item, i) => `${i + 1}. ${item.text}`).join('\n')}\n\nCompte rendu de la réponse :\n${transcriptText({ parts }).slice(-12_000)}` },
       ],
-      reasoningLevel: 'auto',
+      ...this.lightReasoning(ctx, ctx.snapshot.model),
       temperature: null,
       maxOutputTokens: null,
     };
@@ -1320,7 +1349,35 @@ export class GenerationRunner {
     }
   }
 
-  private async collect(ctx: Pick<JobContext, 'adapter' | 'conn' | 'provider'>, request: ChatRequest, kind: UsageRecord['kind'], conversation: Conversation, signal: AbortSignal): Promise<string> {
+  /**
+   * Requête annexe (titre, extraction de mémoire, suivi du plan) : réflexion la plus économe déclarée pour le
+   * modèle. Le résultat ne gagne rien à une longue réflexion, facturée en jetons de sortie.
+   */
+  private lightReasoning(target: Pick<JobContext, 'provider'>, model: string): Pick<ChatRequest, 'reasoningLevel' | 'extraBody'> {
+    const caps = this.deps.providers.modelCapabilities(target.provider.id, model);
+    const level = lightestLevel(caps);
+    try {
+      const { body } = planReasoning(level, caps, transportFor(target.provider.preset));
+      return Object.keys(body).length ? { reasoningLevel: level, extraBody: body } : { reasoningLevel: 'auto' };
+    } catch {
+      return { reasoningLevel: 'auto' };
+    }
+  }
+
+  private async collect(ctx: Pick<JobContext, 'adapter' | 'conn' | 'provider'>, input: ChatRequest, kind: UsageRecord['kind'], conversation: Conversation, signal: AbortSignal): Promise<string> {
+    const request: ChatRequest = { ...input, oneShot: true };
+    try {
+      return await this.collectOnce(ctx, request, kind, conversation, signal);
+    } catch (e) {
+      // Niveau de réflexion réduit refusé par le fournisseur : une seule nouvelle requête en Auto.
+      if (request.extraBody && Object.keys(request.extraBody).length && e instanceof ProviderError && isReasoningRejection(e.status, e.body)) {
+        return this.collectOnce(ctx, { ...request, reasoningLevel: 'auto', extraBody: {} }, kind, conversation, signal);
+      }
+      throw e;
+    }
+  }
+
+  private async collectOnce(ctx: Pick<JobContext, 'adapter' | 'conn' | 'provider'>, request: ChatRequest, kind: UsageRecord['kind'], conversation: Conversation, signal: AbortSignal): Promise<string> {
     const started = performance.now();
     const usageId = this.deps.usage.start({ kind, conversationId: conversation.id, projectId: conversation.projectId, providerId: ctx.provider.id, providerName: ctx.provider.name, model: request.model });
     let text = '';
@@ -1379,7 +1436,7 @@ export class GenerationRunner {
         { role: 'system', content: 'Tu donnes un titre court à une conversation. Réponds uniquement par le titre : 6 mots au plus, dans la langue de la conversation, sans guillemets ni ponctuation finale.' },
         { role: 'user', content: `Utilisateur :\n${excerpt(transcriptText(user) || '(pièces jointes)')}\n\nAssistant :\n${excerpt(transcriptText(reply))}` },
       ],
-      reasoningLevel: 'auto',
+      ...this.lightReasoning(target, model),
       temperature: null,
       maxOutputTokens: null,
     };

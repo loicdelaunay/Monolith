@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import type { MessagePart, ToolCallRecord } from '@monolith/contracts';
 import { mockProvider, removeTempDir, tempHarness, writeFragmented } from './helpers.ts';
-import { claudeLevels, claudeReasoning, claudeThinking, toClaude } from '../src/providers/anthropic.ts';
+import { claudeLevels, claudeReasoning, claudeThinking, markStablePrefix, toClaude } from '../src/providers/anthropic.ts';
+import type { ChatMessage } from '../src/providers/adapter.ts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -62,7 +63,7 @@ describe('API Claude : réflexion selon les capacités du modèle', () => {
 });
 
 describe('API Claude : historique', () => {
-  it('rejoue la réflexion du tour en cours seulement, images d’outils dans leur résultat, sans pré-remplissage', () => {
+  it('réflexion sans empreinte : tour en cours seulement ; images d’outils dans leur résultat, sans pré-remplissage', () => {
     const thinking = (sig: string) => ({ claudeThinking: JSON.stringify([{ type: 'thinking', thinking: 'plan', signature: sig }]) });
     const r = toClaude(
       [
@@ -106,6 +107,66 @@ describe('API Claude : historique', () => {
     // Historique terminé par l'assistant : relance explicite, jamais de pré-remplissage.
     const tail = toClaude([{ role: 'user', content: 'Q' }, { role: 'assistant', content: 'R' }], false);
     expect(tail.messages.at(-1)).toEqual({ role: 'user', content: [{ type: 'text', text: 'Continue.' }] });
+  });
+
+  it('rejoue la réflexion des tours précédents tant que son préfixe est inchangé', () => {
+    const seed = 'claude-opus-5-5|outils';
+    const meta = (sig: string, prefix: string) => ({ claudeThinking: JSON.stringify([{ type: 'thinking', thinking: 'plan', signature: sig }]), claudePrefix: prefix });
+    // Chaque réflexion porte l'empreinte de la requête qui l'a produite.
+    const base: ChatMessage[] = [
+      { role: 'system', content: 'Consignes' },
+      { role: 'user', content: 'Premier' },
+    ];
+    const call1: ChatMessage = { role: 'assistant', content: 'Je lis.', toolCalls: [{ id: 'toolu_1', name: 'read_file', arguments: '{"path":"a"}', meta: meta('s1', toClaude(base, true, seed).prefixKey) }] };
+    const round2 = [...base, call1, { role: 'tool', toolCallId: 'toolu_1', content: 'contenu a' } as ChatMessage];
+    const call2: ChatMessage = { role: 'assistant', content: '', toolCalls: [{ id: 'toolu_2', name: 'read_file', arguments: '{"path":"b"}', meta: meta('s2', toClaude(round2, true, seed).prefixKey) }] };
+    const history: ChatMessage[] = [...round2, call2, { role: 'tool', toolCallId: 'toolu_2', content: 'contenu b' }, { role: 'assistant', content: 'Fini.' }, { role: 'user', content: 'Second' }];
+
+    // Préfixe intact : la réflexion du tour précédent est rejouée telle quelle (le cache reste valide).
+    const intact = toClaude(history, true, seed);
+    expect(intact.replayed).toBe(2);
+    expect(intact.messages[1]!.content).toEqual([
+      { type: 'thinking', thinking: 'plan', signature: 's1' },
+      { type: 'text', text: 'Je lis.' },
+      { type: 'tool_use', id: 'toolu_1', name: 'read_file', input: { path: 'a' } },
+    ]);
+    expect((intact.messages[3]!.content as { type: string }[]).map((b) => b.type)).toEqual(['thinking', 'tool_use']);
+    // Instructions (compactage), outils ou modèle changés : plus rien n'est rejoué.
+    expect(toClaude([{ role: 'system', content: 'Consignes + résumé' }, ...history.slice(1)], true, seed).replayed).toBe(0);
+    expect(toClaude(history, true, 'autre-modèle').replayed).toBe(0);
+    // Résultat modifié entre les deux appels : le second bloc est invalide, le premier ne peut pas être gardé seul.
+    const edited = history.map((m) => (m.role === 'tool' && m.toolCallId === 'toolu_1' ? { ...m, content: 'contenu a (modifié)' } : m));
+    expect(toClaude(edited, true, seed).replayed).toBe(0);
+    // Modification après les deux blocs : ils restent valides.
+    const later = history.map((m) => (m.content === 'Fini.' ? { ...m, content: 'Terminé.' } : m));
+    expect(toClaude(later, true, seed).replayed).toBe(2);
+    // Réflexion désactivée : rien n'est rejoué.
+    expect(toClaude(history, false, seed).replayed).toBe(0);
+  });
+
+  it('cache longue durée sur la fin des deux dernières réponses terminées, jamais sur le dernier bloc', () => {
+    const r = toClaude(
+      [
+        { role: 'user', content: 'Q1' },
+        { role: 'assistant', content: 'R1' },
+        { role: 'user', content: 'Q2' },
+        { role: 'assistant', content: 'Je lis.', toolCalls: [{ id: 't1', name: 'read_file', arguments: '{}' }] },
+        { role: 'tool', toolCallId: 't1', content: 'ok' },
+        { role: 'assistant', content: 'R2' },
+        { role: 'user', content: 'Q3' },
+        { role: 'assistant', content: 'R3' },
+        { role: 'user', content: 'Q4' },
+      ],
+      false,
+    );
+    expect(markStablePrefix(r.messages)).toBe(2);
+    const marked = r.messages.flatMap((m) => (m.content as { type: string; text?: string; cache_control?: unknown }[]).filter((b) => b.cache_control).map((b) => [m.role, b.text, b.cache_control]));
+    expect(marked).toEqual([
+      ['assistant', 'R2', { type: 'ephemeral', ttl: '1h' }],
+      ['assistant', 'R3', { type: 'ephemeral', ttl: '1h' }],
+    ]);
+    // Premier tour : aucune réponse terminée à marquer.
+    expect(markStablePrefix(toClaude([{ role: 'user', content: 'Q' }], false).messages)).toBe(0);
   });
 });
 
@@ -180,22 +241,43 @@ describe('API Claude (SDK officiel)', () => {
     expect(chats).toHaveLength(2);
     expect(chats[0]!.headers.authorization).toBe('Bearer sk-ant-test-key');
     expect(chats[0]!.headers['anthropic-version']).toBeTruthy();
-    type Body = { model: string; max_tokens: number; system: string; stream: boolean; temperature?: number; cache_control: unknown; thinking: Record<string, unknown>; output_config: unknown; tools: Record<string, unknown>[]; messages: { role: string; content: Record<string, unknown>[] }[] };
+    type Body = { model: string; max_tokens: number; system: { type: string; text: string; cache_control: unknown }[]; stream: boolean; temperature?: number; cache_control: unknown; thinking: Record<string, unknown>; output_config: unknown; tools: Record<string, unknown>[]; messages: { role: string; content: Record<string, unknown>[] }[] };
     const first = chats[0]!.body as Body;
-    expect(first).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 128_000, stream: true, cache_control: { type: 'ephemeral' }, thinking: { type: 'adaptive', display: 'summarized' }, output_config: { effort: 'high' } });
+    // Réglage de réflexion identique à chaque requête (un changement invaliderait le cache de l'historique).
+    const binding = { type: 'adaptive', display: 'summarized', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
+    expect(first).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 128_000, stream: true, cache_control: { type: 'ephemeral' }, thinking: binding, output_config: { effort: 'high' } });
     expect(first.temperature).toBeUndefined();
-    expect(first.system.length).toBeGreaterThan(10);
+    // Outils et système en cache longue durée.
+    expect(first.system).toEqual([{ type: 'text', text: expect.stringContaining('Monolith Harness'), cache_control: { type: 'ephemeral', ttl: '1h' } }]);
     expect(first.tools.find((x) => x.name === 'read_file')).toMatchObject({ eager_input_streaming: true, input_schema: { type: 'object' } });
-    expect(chats[0]!.headers['anthropic-beta']).toBeUndefined();
-    // Tour suivant : réflexion signée rejouée avant l'appel, écartée par l'API si l'historique a changé.
+    expect(chats[0]!.headers['anthropic-beta']).toContain('thinking-binding-controls-2026-08-01');
+    // Étape suivante : réflexion signée rejouée avant l'appel, écartée par l'API si l'historique a changé.
     const second = chats[1]!.body as Body;
-    expect(second.thinking).toEqual({ type: 'adaptive', display: 'summarized', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+    expect(second.thinking).toEqual(binding);
     expect(chats[1]!.headers['anthropic-beta']).toContain('thinking-binding-controls-2026-08-01');
     const assistant = second.messages.find((m) => m.role === 'assistant')!;
     expect(assistant.content.map((b) => b.type)).toEqual(['thinking', 'text', 'tool_use']);
     expect(assistant.content[0]).toEqual({ type: 'thinking', thinking: 'Je dois lire le README.', signature: 'sig-abc' });
     expect(assistant.content[2]).toMatchObject({ id: 'toolu_01', input: { path: 'README.md' } });
     expect(second.messages.at(-1)!.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'toolu_01' });
+
+    // Tour suivant de l'utilisateur : l'historique déjà envoyé est repris à l'identique, réflexion comprise
+    // (sinon tout le tour précédent serait relu hors cache), et la réponse terminée passe en cache 1 h.
+    await h.call('chat.send', { conversationId: c.id, input: { text: 'Merci, et ensuite ?' } });
+    await h.generation.idle();
+    const next = mock.requests.map((r) => r.body as Body).find((b) => b?.messages && JSON.stringify(b.messages).includes('Merci, et ensuite'))!;
+    expect(next.messages.slice(0, second.messages.length).map((m) => m.content.map(({ cache_control: _, ...b }) => b))).toEqual(second.messages.map((m) => m.content));
+    expect(next.system).toEqual(first.system);
+    const answer = next.messages.at(-2)!;
+    expect(answer.content.at(-1)).toEqual({ type: 'text', text: 'Le README contient un titre.', cache_control: { type: 'ephemeral', ttl: '1h' } });
+    expect(next.messages.at(-1)!.content.at(-1)!.cache_control).toBeUndefined();
+
+    // Titre automatique : requête ponctuelle, sans écriture en cache, à l'effort le plus bas du modèle.
+    await expect.poll(() => mock.requests.some((r) => JSON.stringify(r.body ?? '').includes('titre court'))).toBe(true);
+    const naming = mock.requests.map((r) => r.body as Body).find((b) => JSON.stringify(b ?? '').includes('titre court'))!;
+    expect(naming.cache_control).toBeUndefined();
+    expect(naming.system[0]!.cache_control).toBeUndefined();
+    expect(naming.output_config).toEqual({ effort: 'low' });
   });
 
   it('erreurs de l’API : clé refusée, surcharge réessayée', async () => {

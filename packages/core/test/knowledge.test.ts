@@ -88,6 +88,20 @@ describe('mémoire', () => {
     expect(system).not.toContain('invisible ailleurs');
     const saved = (await h.call('memory.list', { scope: 'user' })).items[0]!;
     expect(saved).toMatchObject({ title: 'Langue', source: 'agent', sourceConversationId: conversationId });
+    // Mémoire ajoutée pendant la conversation : instructions inchangées (sinon tout l'historique serait relu
+    // hors cache par le fournisseur).
+    expect(String(bodies[1]!.messages[0]!.content)).toBe(system);
+    await h.call('chat.send', { conversationId, input: { text: 'Et ensuite ?' } });
+    await h.generation.idle();
+    expect(String(bodies[2]!.messages[0]!.content)).toBe(system);
+    // Mémoire affichée supprimée : la liste est reprise, nouvelles mémoires comprises.
+    const pile = (await h.call('memory.list', { query: 'TypeScript' })).items[0]!;
+    await h.call('memory.delete', { id: pile.id });
+    await h.call('chat.send', { conversationId, input: { text: 'Et maintenant ?' } });
+    await h.generation.idle();
+    const refreshed = String(bodies[3]!.messages[0]!.content);
+    expect(refreshed).not.toContain('TypeScript et Vue');
+    expect(refreshed).toContain('tutoiement');
   });
 });
 

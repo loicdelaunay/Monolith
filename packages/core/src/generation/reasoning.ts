@@ -54,6 +54,15 @@ export function documentedLevels(preset: string, modelId: string): ReasoningLeve
   return DOCUMENTED.find((r) => r.presets.includes(preset) && r.model.test(id))?.levels ?? [];
 }
 
+/**
+ * Niveau le plus économe déclaré pour un modèle : requêtes annexes (titre, extraction de mémoire, suivi du plan),
+ * où réfléchir longuement n'améliore pas le résultat mais facture des jetons de sortie. `auto` si rien n'est connu.
+ */
+export function lightestLevel(caps: ModelCapabilities | null | undefined): ReasoningLevel {
+  const levels = availableLevels(caps);
+  return (['none', 'minimal', 'low'] as const).find((l) => levels.includes(l)) ?? 'auto';
+}
+
 /** Niveaux proposés dans les sélecteurs : déclarés, moins ceux refusés par le fournisseur. */
 export function availableLevels(caps: ModelCapabilities | null | undefined): ReasoningLevel[] {
   if (!caps) return [];

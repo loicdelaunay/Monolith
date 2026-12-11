@@ -217,6 +217,14 @@ export class MemoryService {
     return this.db.all<MemoryRow>(`SELECT m.* FROM memories m WHERE ${scopeSql} ORDER BY m.scope = 'user' DESC, m.updated_at DESC LIMIT ?`, conversationId, projectId ?? -1, limit).map(map);
   }
 
+  /** Date de dernière modification des mémoires encore présentes (non expirées), par identifiant. */
+  stamps(ids: Id[]): Map<Id, string> {
+    this.purgeExpired();
+    if (!ids.length) return new Map();
+    const rows = this.db.all<{ id: Id; updated_at: string }>(`SELECT id, updated_at FROM memories WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids);
+    return new Map(rows.map((r) => [r.id, r.updated_at]));
+  }
+
   /** Bloc d'instructions pour la lecture initiale forcée (bornée). */
   promptBlock(memories: Memory[]): string {
     if (!memories.length) return '';

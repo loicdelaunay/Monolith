@@ -2,6 +2,19 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Moins de requêtes relues hors cache** : le début de chaque requête reste identique d'un tour à l'autre, pour que les fournisseurs (Claude, OpenAI, Gemini, DeepSeek, modèles locaux) le relisent depuis leur cache au lieu de le refacturer au tarif plein.
+  - Les outils des serveurs MCP et de Chrome gardent un ordre fixe, quel que soit l'ordre de connexion des serveurs.
+  - Avec la lecture forcée des mémoires, la liste affichée dans les instructions est figée pour la conversation : une mémoire ajoutée en cours de route ne modifie plus le début de toutes les requêtes. Elle est reprise après un compactage, ou si une mémoire affichée est modifiée ou supprimée.
+  - Avec Claude, Gemini et OpenAI, les anciennes images (captures d'outils comprises) sont retirées par lots de 8 au lieu d'une à la fois. Au moins 8 images récentes restent envoyées, comme avant.
+- **Claude API : cache et réflexion**
+  - La réflexion des tours précédents est renvoyée telle quelle. Auparavant, elle était retirée à chaque nouveau message, ce qui faisait relire tout le tour d'outils précédent hors cache. Seule la réflexion dont le contexte n'a pas changé est renvoyée (après un compactage par exemple, elle ne l'est plus).
+  - Les outils, les instructions et la conversation jusqu'à l'avant-dernière réponse restent en cache une heure : après une pause de plus de 5 minutes, ils sont relus au lieu d'être réécrits. La fin de la conversation garde le cache de 5 minutes.
+  - Le réglage de réflexion envoyé ne change plus entre la première requête d'un tour et les suivantes, ce qui invalidait le cache de l'historique.
+- **Requêtes annexes moins coûteuses** : le titre automatique, l'extraction des mémoires et le suivi du plan utilisent le niveau de réflexion le plus bas proposé par le modèle (sans réflexion quand c'est possible). La réponse elle-même et la vérification de sécurité des actions ne changent pas. Si le fournisseur refuse ce niveau, la requête est refaite en Auto. Avec Claude, ces requêtes ponctuelles et le compactage ne sont plus écrits en cache : rien ne les relit, et l'écriture coûte 25 % de plus que l'entrée normale.
+- **Sélecteur de modèle** : le bouton du chat affiche le logo du fournisseur et le nom du modèle seulement (par exemple « Claude Opus 5.5 ») ; le nom de la connexion reste dans l'infobulle.
+
 ## 3.0.0-alpha.41 — 2026-12-11
 
 - **Fournisseur Claude API (Anthropic)** : nouvelle connexion « Claude API (Anthropic) » pour utiliser une clé créée dans la Claude Console (platform.claude.com › API keys), passée par le SDK officiel `@anthropic-ai/sdk`.

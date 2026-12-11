@@ -35,9 +35,12 @@ function platformOk(t: ToolDefinition): boolean {
 /** Registre des outils : intégrés, puis ceux des serveurs MCP (tranche T6). */
 export class ToolRegistry {
   private readonly tools = new Map<string, ToolDefinition>();
+  /** Outils intégrés, dans leur ordre de déclaration. */
+  private readonly builtin: ToolDefinition[];
 
   constructor(tools: ToolDefinition[]) {
     for (const t of tools) this.tools.set(t.name, t);
+    this.builtin = [...this.tools.values()];
   }
 
   register(tool: ToolDefinition): void {
@@ -52,8 +55,16 @@ export class ToolRegistry {
     return this.tools.get(name);
   }
 
+  /**
+   * Ordre stable : intégrés d'abord, puis outils des serveurs (MCP, Chrome) triés par nom. L'ordre de connexion
+   * des serveurs varie d'un démarrage ou d'une reconnexion à l'autre ; or la liste des outils ouvre chaque
+   * requête : un ordre différent ferait relire toute la conversation hors cache par le fournisseur.
+   */
   all(): ToolDefinition[] {
-    return [...this.tools.values()];
+    const builtin = this.builtin.filter((t) => this.tools.get(t.name) === t);
+    const known = new Set(builtin);
+    const added = [...this.tools.values()].filter((t) => !known.has(t)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return [...builtin, ...added];
   }
 
   skillEnabled(settings: Settings, skill: string): boolean {

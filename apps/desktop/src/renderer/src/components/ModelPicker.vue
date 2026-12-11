@@ -56,7 +56,9 @@ function manageModels() {
   uiState.settingsSection = 'providers';
   uiState.settingsOpen = true;
 }
-const label = computed(() => (provider.value ? `${provider.value.name} / ${model.value?.label ?? effectiveModel.value ?? t('chat.chooseModel')}` : t('chat.chooseProvider')));
+/** Bouton : logo du fournisseur et nom du modèle seulement ; la connexion est nommée dans l'infobulle. */
+const label = computed(() => (provider.value ? (model.value?.label ?? effectiveModel.value ?? t('chat.chooseModel')) : t('chat.chooseProvider')));
+const fullLabel = computed(() => (provider.value ? `${provider.value.name} / ${label.value}` : label.value));
 
 // ---------- Réflexion (dans le sélecteur, pour le modèle de la conversation) ----------
 /** Niveaux de réflexion : uniquement ceux déclarés pour le modèle ; Auto seul si inconnus. */
@@ -70,7 +72,7 @@ const levelLabel = computed(() => t(`reasoningLevels.${props.conversation.reason
 
 <template>
   <div class="picker">
-    <button type="button" class="ghost model-btn" :aria-label="`${t('chat.provider')} / ${t('chat.model')} : ${label} — ${t('chat.reasoning')} : ${levelLabel}`" aria-haspopup="dialog" @click="open">
+    <button type="button" class="ghost model-btn" :title="fullLabel" :aria-label="`${t('chat.provider')} / ${t('chat.model')} : ${fullLabel} — ${t('chat.reasoning')} : ${levelLabel}`" aria-haspopup="dialog" @click="open">
       <ProviderLogo v-if="provider" :preset="provider.preset" :size="15" />
       <span class="label">{{ label }}</span>
       <span v-if="conversation.reasoningLevel !== 'auto'" class="lvl-badge"><i class="pi pi-sparkles" />{{ levelLabel }}</span>

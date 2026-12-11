@@ -84,6 +84,11 @@ export interface ChatRequest {
   tools?: ToolSpec[];
   /** Fourni par le moteur aux adaptateurs qui en ont besoin (agents externes, modèles composés). */
   context?: AdapterContext;
+  /**
+   * Requête ponctuelle (titre, compactage, vérification…) : aucune requête suivante ne reprendra ce préfixe.
+   * Les fournisseurs à cache explicite n'y écrivent pas (l'écriture est facturée plus cher qu'une lecture).
+   */
+  oneShot?: boolean;
 }
 
 /** Événements normalisés produits par tous les adaptateurs. */

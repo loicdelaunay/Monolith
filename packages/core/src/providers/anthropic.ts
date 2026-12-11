@@ -1,3 +1,4 @@
+import { createHash, type Hash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { HarnessError, type CatalogModel, type ConnectionTestResult, type ReasoningLevel } from '@monolith/contracts';
 import type { ChatMessage, ChatRequest, ProviderAdapter, ProviderConnection, StreamEvent, ToolCallRequest } from './adapter.ts';
@@ -12,10 +13,18 @@ type ThinkingConfig = Anthropic.Beta.BetaThinkingConfigParam;
 type ImageBlock = Anthropic.Beta.BetaImageBlockParam;
 
 export const CLAUDE_DEFAULT_BASE_URL = 'https://api.anthropic.com';
-/** Réflexion rejouée au tour suivant : rattachée au premier appel d'outil qui la suit. */
+/** Réflexion rejouée aux requêtes suivantes : rattachée à l'appel d'outil qui la suit. */
 const THINKING_META = 'claudeThinking';
+/**
+ * Empreinte du préfixe (modèle, outils, système, messages précédents) qui a produit cette réflexion. L'API
+ * lie chaque bloc à ce préfixe : un bloc dont le préfixe a changé (compactage, images retirées, outils ou
+ * instructions modifiés) n'est plus rejoué.
+ */
+const PREFIX_META = 'claudePrefix';
 /** Réflexion liée à un historique modifié (images retirées, outils changés) : écartée au lieu d'un refus 400. */
 const BINDING_BETA = 'thinking-binding-controls-2026-08-01';
+/** Cache longue durée : outils et système, puis fin des réponses terminées (relus après une pause). */
+const LONG_CACHE = { type: 'ephemeral', ttl: '1h' } as const;
 /** Sortie par défaut quand ni l'utilisateur ni le catalogue ne la fixent (requêtes en flux). */
 const DEFAULT_MAX_TOKENS = 64_000;
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -146,26 +155,47 @@ function readThinking(meta: Record<string, string> | undefined): ThinkingParam[]
   }
 }
 
+/** Résultat de la conversion d'une requête vers l'API Claude. */
+export interface ClaudeConversion {
+  system: string;
+  messages: Param[];
+  /** Blocs de réflexion rejoués. */
+  replayed: number;
+  /** Empreinte de la requête entière, sans réflexion ni marqueurs de cache : liée à la réflexion produite. */
+  prefixKey: string;
+}
+
+const digest = (hash: Hash) => hash.copy().digest('base64url').slice(0, 22);
+
 /**
  * Messages normalisés → `system` + `messages` de l'API Claude :
  *  - résultats d'outils en blocs `tool_result`, images rendues par les outils placées dans leur résultat ;
- *  - réflexion rejouée seulement pour le tour en cours (après le dernier message de l'utilisateur) :
- *    retirer celle des tours précédents, en tête d'historique, garde valide celle qui suit ;
+ *  - réflexion rejouée telle quelle, y compris celle des tours précédents : retirer des blocs déjà envoyés
+ *    modifierait le préfixe et ferait relire tout le tour suivant hors cache. Seule la suite la plus récente de
+ *    blocs dont le préfixe est inchangé est rejouée (retirer des blocs en tête d'historique garde les suivants
+ *    valides) ; la réflexion du tour en cours l'est toujours, l'API l'écartant au besoin ;
  *  - jamais de pré-remplissage : la requête se termine toujours par l'utilisateur.
+ * `seed` : modèle et outils, qui font partie du préfixe lié à la réflexion.
  */
-export function toClaude(messages: ChatMessage[], replayThinking: boolean): { system: string; messages: Param[]; replayed: number } {
+export function toClaude(messages: ChatMessage[], replayThinking: boolean, seed = ''): ClaudeConversion {
   const system: string[] = [];
   const results = new Map<string, Anthropic.Beta.BetaToolResultBlockParam>();
   const lastHuman = messages.findLastIndex((m) => m.role === 'user' && !m.toolImagesFor);
-  let replayed = 0;
   // Rôles consécutifs identiques regroupés : les résultats d'outils ouvrent le message utilisateur suivant.
   const turns: { role: 'user' | 'assistant'; content: Block[] }[] = [];
-  const push = (role: 'user' | 'assistant', content: Block[]) => {
-    if (!content.length) return;
+  const push = (role: 'user' | 'assistant', content: Block[]): { turn: number; merged: boolean } | null => {
+    if (!content.length) return null;
     const last = turns.at(-1);
-    if (last && last.role === role) last.content.push(...content);
-    else turns.push({ role, content });
+    if (last && last.role === role) {
+      last.content.push(...content);
+      return { turn: turns.length - 1, merged: true };
+    }
+    turns.push({ role, content });
+    return { turn: turns.length - 1, merged: false };
   };
+  /** Réflexion enregistrée : insérée avant son bloc d'ancrage si son préfixe est inchangé. */
+  type Candidate = { anchor: Block; turn: number; startsTurn: boolean; current: boolean; key: string | null; thinking: ThinkingParam[] };
+  const candidates: Candidate[] = [];
   for (const [i, m] of messages.entries()) {
     if (m.role === 'system') {
       const t = text(m.content);
@@ -194,32 +224,68 @@ export function toClaude(messages: ChatMessage[], replayThinking: boolean): { sy
       }
     }
     if (m.role === 'assistant') {
-      const own = blocks(m.content);
+      const content = blocks(m.content);
       const calls = m.toolCalls ?? [];
-      if (!calls.length) {
-        push('assistant', own);
-        continue;
+      const pending: Omit<Candidate, 'turn' | 'startsTurn'>[] = [];
+      for (const [k, c] of calls.entries()) {
+        const use: Block = { type: 'tool_use', id: toolId(c.id), name: c.name, input: toolInput(c.arguments) };
+        content.push(use);
+        const thinking = replayThinking ? readThinking(c.meta) : [];
+        // Réflexion du premier appel : avant le texte qui précède les appels, comme dans la réponse d'origine.
+        if (thinking.length) pending.push({ anchor: k === 0 ? content[0]! : use, current: i > lastHuman, key: c.meta?.[PREFIX_META] ?? null, thinking });
       }
-      const replay = replayThinking && i > lastHuman;
-      const content: Block[] = [];
-      calls.forEach((c, k) => {
-        if (replay) {
-          const thinking = readThinking(c.meta);
-          replayed += thinking.length;
-          content.push(...thinking);
-        }
-        if (k === 0) content.push(...own);
-        content.push({ type: 'tool_use', id: toolId(c.id), name: c.name, input: toolInput(c.arguments) });
-      });
-      push('assistant', content);
+      const at = push('assistant', content);
+      if (at) for (const p of pending) candidates.push({ ...p, turn: at.turn, startsTurn: !at.merged });
       continue;
     }
     push('user', blocks(m.content));
   }
-  if (turns[0]?.role === 'assistant') turns.unshift({ role: 'user', content: [{ type: 'text', text: '(suite de la conversation)' }] });
+  if (turns[0]?.role === 'assistant') {
+    turns.unshift({ role: 'user', content: [{ type: 'text', text: '(suite de la conversation)' }] });
+    for (const c of candidates) c.turn++;
+  }
   if (turns.at(-1)?.role === 'assistant') turns.push({ role: 'user', content: [{ type: 'text', text: 'Continue.' }] });
+
+  // Empreinte du préfixe au début de chaque tour : modèle, outils, système, puis les tours précédents.
+  const hash = createHash('sha256').update(seed).update('\0system\0').update(system.join('\n\n'));
+  const keys: string[] = [];
+  for (const t of turns) {
+    keys.push(digest(hash));
+    hash.update(`\0${t.role}\0`);
+    for (const b of t.content) hash.update(JSON.stringify(b)).update('\0');
+  }
+  // Suite la plus récente de blocs au préfixe inchangé ; la réflexion du tour en cours toujours rejouée.
+  let from = 0;
+  candidates.forEach((c, k) => {
+    if (!c.startsTurn || !c.key || c.key !== keys[c.turn]) from = k + 1;
+  });
+  const firstCurrent = candidates.findIndex((c) => c.current);
+  if (firstCurrent !== -1) from = Math.min(from, firstCurrent);
+  let replayed = 0;
+  for (const c of candidates.slice(from)) {
+    const content = turns[c.turn]!.content;
+    content.splice(content.indexOf(c.anchor), 0, ...c.thinking);
+    replayed += c.thinking.length;
+  }
   const out = turns.map((t): Param => (t.role === 'user' ? { role: 'user', content: t.content } : { role: 'assistant', content: t.content }));
-  return { system: system.join('\n\n'), messages: out, replayed };
+  return { system: system.join('\n\n'), messages: out, replayed, prefixKey: digest(hash) };
+}
+
+/**
+ * Cache longue durée (1 h) sur la fin des deux dernières réponses terminées : après une pause de plus de
+ * 5 minutes, la conversation jusqu'à la réponse précédente est relue au lieu d'être réécrite. Deux points
+ * car un long tour d'outils éloigne la réponse précédente au-delà de la fenêtre de recherche de l'API.
+ * Le marqueur automatique (5 minutes) reste en fin de requête, après ceux-ci comme l'API l'exige.
+ */
+export function markStablePrefix(messages: Param[]): number {
+  const ends: Anthropic.Beta.BetaTextBlockParam[] = [];
+  for (const [i, m] of messages.entries()) {
+    const last = Array.isArray(m.content) ? m.content.at(-1) : undefined;
+    if (m.role === 'assistant' && messages[i + 1]?.role === 'user' && last?.type === 'text') ends.push(last);
+  }
+  const marked = ends.slice(-2);
+  for (const b of marked) b.cache_control = LONG_CACHE;
+  return marked.length;
 }
 
 function finishReason(raw: string | null | undefined): Extract<StreamEvent, { type: 'finish' }>['reason'] {
@@ -358,23 +424,29 @@ export class AnthropicAdapter implements ProviderAdapter {
     const maxTokens = request.maxOutputTokens ?? Math.min(info?.max_tokens ?? DEFAULT_MAX_TOKENS, DEFAULT_MAX_TOKENS);
     const level = (request.extraBody?.claude_reasoning as ReasoningLevel | undefined) ?? null;
     const { thinking, effort } = claudeReasoning(level, claudeThinking(info, request.model), maxTokens);
-    const { system, messages, replayed } = toClaude(request.messages, !!thinking && thinking.type !== 'disabled');
-    // Réflexion rejouée : si l'historique a changé depuis (images retirées, outils modifiés), l'API
-    // l'écarte au lieu de refuser la requête.
-    const bound = replayed > 0 && thinking?.type === 'adaptive';
+    const tools = request.tools?.map((t): Anthropic.Beta.BetaTool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Beta.BetaTool.InputSchema, eager_input_streaming: true }));
+    // Préfixe lié à la réflexion : modèle et outils (ensemble trié par nom), puis système et messages.
+    const seed = JSON.stringify([request.model, [...(tools ?? [])].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))]);
+    const { system, messages, prefixKey } = toClaude(request.messages, !!thinking && thinking.type !== 'disabled', seed);
+    // Requête ponctuelle (titre, compactage…) : rien ne la relira, écrire en cache coûterait 25 % de plus.
+    const cached = !request.oneShot;
+    if (cached) markStablePrefix(messages);
+    // Réflexion rejouée : si l'historique a changé depuis (images retirées, outils modifiés), l'API l'écarte au
+    // lieu de refuser la requête. Toujours envoyé en réflexion adaptative : un réglage `thinking` qui varie
+    // d'une requête à l'autre invaliderait le cache de l'historique.
+    const bound = thinking?.type === 'adaptive';
     const params: Anthropic.Beta.Messages.MessageCreateParamsStreaming = {
       model: request.model,
       max_tokens: maxTokens,
       messages,
       stream: true,
-      // Mise en cache automatique du préfixe (outils, système, historique) : les tours suivants le relisent.
-      cache_control: { type: 'ephemeral' },
-      ...(system ? { system } : {}),
+      // Cache automatique (5 minutes) en fin de requête : chaque requête relit le préfixe de la précédente.
+      ...(cached ? { cache_control: { type: 'ephemeral' as const } } : {}),
+      // Outils et système en cache longue durée : relus après une pause et par les nouvelles conversations.
+      ...(system ? { system: [{ type: 'text' as const, text: system, ...(cached ? { cache_control: LONG_CACHE } : {}) }] } : {}),
       ...(thinking ? { thinking: bound ? { ...thinking, block_binding: { prefix_mismatch_behavior: 'drop_block' } } : thinking } : {}),
       ...(effort ? { output_config: { effort } } : {}),
-      ...(request.tools?.length
-        ? { tools: request.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Beta.BetaTool.InputSchema, eager_input_streaming: true })) }
-        : {}),
+      ...(tools?.length ? { tools } : {}),
       ...(bound ? { betas: [BINDING_BETA] } : {}),
     };
 
@@ -418,7 +490,8 @@ export class AnthropicAdapter implements ProviderAdapter {
       else if (b.type === 'redacted_thinking') thinkingRun.push({ type: 'redacted_thinking', data: b.data });
       else if (b.type === 'tool_use') {
         const raw = rawInputs.get(index);
-        calls.push({ id: b.id, name: b.name, arguments: raw?.trim() ? raw : JSON.stringify(b.input ?? {}), ...(thinkingRun.length ? { meta: { [THINKING_META]: JSON.stringify(thinkingRun) } } : {}) });
+        const meta = thinkingRun.length ? { meta: { [THINKING_META]: JSON.stringify(thinkingRun), [PREFIX_META]: prefixKey } } : {};
+        calls.push({ id: b.id, name: b.name, arguments: raw?.trim() ? raw : JSON.stringify(b.input ?? {}), ...meta });
         thinkingRun = [];
       }
     }

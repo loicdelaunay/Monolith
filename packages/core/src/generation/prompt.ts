@@ -112,7 +112,18 @@ export interface HistoryOptions {
    * mention. Les images du dernier message de l'utilisateur ne sont retirées qu'avec `strict` (limite
    * annoncée par le fournisseur), en dernier recours.
    */
-  imageLimit?: { max: number; strict: boolean } | null;
+  imageLimit?: ImageLimit | null;
+}
+
+/**
+ * Limite d'images par requête. `step` (limite non stricte) : les plus anciennes sont retirées par lots de `step`,
+ * pour que le début de l'historique ne change qu'une fois tous les `step` nouvelles images au lieu de chaque fois
+ * (un historique modifié est relu hors cache par le fournisseur) ; au moins `max` images restent envoyées.
+ */
+export interface ImageLimit {
+  max: number;
+  strict: boolean;
+  step?: number;
 }
 
 export interface HistoryResult {
@@ -258,11 +269,12 @@ export function buildHistory(messages: Message[], options?: HistoryOptions): His
 function limitImages(
   out: { role: string; parts: ContentPart[]; toolImagesFor?: string[] }[],
   slots: { part: ContentPart; name: string; toolCallId: string | null; protected: boolean }[],
-  limit: { max: number; strict: boolean } | null,
+  limit: ImageLimit | null,
 ): number {
   if (!limit || slots.length <= limit.max) return 0;
   const recent = slots.filter((s) => s.protected).length;
-  const keep = limit.strict ? Math.max(0, limit.max) : Math.max(limit.max, recent);
+  const batch = !limit.strict && limit.step && limit.step > 1 ? (slots.length - limit.max) % limit.step : 0;
+  const keep = limit.strict ? Math.max(0, limit.max) : Math.max(limit.max + batch, recent);
   // Les plus anciennes d'abord ; celles du dernier message de l'utilisateur en dernier recours.
   const order = [...slots.filter((s) => !s.protected), ...slots.filter((s) => s.protected)];
   const removed = order.slice(0, slots.length - keep);

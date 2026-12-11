@@ -120,6 +120,28 @@ describe('captures des outils', () => {
     // Les résultats texte des outils restent tous.
     expect(history.messages.filter((m) => m.role === 'tool')).toHaveLength(5);
   });
+
+  it('par lots : le début de l’historique ne change qu’une fois toutes les 8 captures, au moins 8 gardées', () => {
+    const shots = (n: number) => {
+      const calls = Array.from({ length: n }, (_, i) => call(`c${i}`, i + 1));
+      const history = buildHistory([msg(1, 'user', [{ type: 'text', text: 'navigue' }]), msg(2, 'assistant', calls.map((c) => ({ type: 'tool' as const, call: c })))], {
+        attachments: { text: () => '', dataUrl: (r) => `data:image/png;base64,${r.id}` },
+        vision: true,
+        imageLimit: { max: 8, strict: false, step: 8 },
+      });
+      // Première capture encore envoyée.
+      return [countImages(history.messages), Number(history.messages.flatMap((m) => m.toolImagesFor ?? [])[0]!.slice(1))];
+    };
+    expect([8, 9, 15, 16, 17, 23, 24].map(shots)).toEqual([
+      [8, 0],
+      [9, 0],
+      [15, 0],
+      [8, 8],
+      [9, 8],
+      [15, 8],
+      [8, 16],
+    ]);
+  });
 });
 
 describe('refus pour trop d’images', () => {

@@ -125,6 +125,8 @@ Adaptateurs : Claude API (Anthropic, SDK officiel `@anthropic-ai/sdk`), OpenAI-c
 
 Chaque appel IA (chat, nommage, mémoire, vision, sous-agent, benchmark…) écrit une ligne dans le **registre de consommation** avec indication exacte/estimée.
 
+**Cache des fournisseurs (préfixe stable)** : les fournisseurs relisent depuis leur cache le début d'une requête identique à la précédente, à une fraction du prix. Tout ce qui précède l'historique doit donc rester identique d'un tour à l'autre : outils dans un ordre fixe (intégrés, puis ceux des serveurs triés par nom), instructions sans contenu variable (mémoires de la lecture forcée figées par conversation), historique modifié le moins souvent possible (images anciennes retirées par lots). Les changements voulus (compactage, changement de mode, serveur MCP connecté en cours de route) coûtent une relecture complète, une fois. Claude : réflexion renvoyée telle quelle tant que son préfixe est inchangé (empreinte enregistrée avec chaque bloc), cache d'une heure sur les outils, le système et la fin des deux dernières réponses, cache de 5 minutes en fin de requête. Les requêtes annexes (titre, mémoire, plan) utilisent la réflexion la plus économe du modèle.
+
 ## 8. Outils, modes et autorisations
 
 * **ToolRegistry** : chaque outil déclare `family`, `effects` (`read`, `write`, `exec`, `network`, `desktop`), plateformes et hôtes supportés.
