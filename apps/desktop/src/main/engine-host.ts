@@ -17,12 +17,15 @@ type EngineMessage =
 
 /**
  * Cycle de vie du processus moteur. En cas d'arrêt inattendu, il est relancé (au plus
- * 3 fois par minute) et les fenêtres reçoivent un nouveau port.
+ * 3 fois par minute) et les fenêtres reçoivent un nouveau port. Au-delà, `failed` est émis
+ * avec la cause : les fenêtres l'affichent et proposent de le relancer (`restart`).
  */
 export class EngineHost extends EventEmitter {
   private child: UtilityProcess | null = null;
   private stopping = false;
   private restarts: number[] = [];
+  /** Code de sortie du dernier arrêt quand le moteur n'est plus relancé ; null sinon. */
+  lastExit: number | null = null;
   private readonly clients = new Set<WebContents>();
   dataDir: string | null = null;
   titleBar: 'custom' | 'system' = 'custom';
@@ -69,10 +72,12 @@ export class EngineHost extends EventEmitter {
           return;
         }
         if (this.stopping) return;
+        console.error(`Moteur arrêté de façon inattendue (code ${code}).`);
         const now = Date.now();
         this.restarts = this.restarts.filter((t) => now - t < 60_000);
         if (this.restarts.length >= 3) {
-          this.emit('failed');
+          this.lastExit = code;
+          this.emit('failed', code);
           return;
         }
         this.restarts.push(now);
@@ -94,6 +99,20 @@ export class EngineHost extends EventEmitter {
       this.clients.add(wc);
       wc.once('destroyed', () => this.clients.delete(wc));
     }
+  }
+
+  /** Relance demandée par l'utilisateur après des arrêts répétés. */
+  async restart(): Promise<void> {
+    if (this.child) return;
+    this.restarts = [];
+    this.lastExit = null;
+    await this.start();
+    for (const wc of this.clients) if (!wc.isDestroyed()) this.connect(wc);
+    this.emit('restarted');
+  }
+
+  get failed(): boolean {
+    return this.lastExit !== null;
   }
 
   stop(): void {

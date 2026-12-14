@@ -2,6 +2,14 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Moteur arrêté, application bloquée** : une erreur non rattrapée dans le moteur (promesse rejetée sans gestionnaire, exception dans un rappel) l'arrêtait. Il était relancé au plus 3 fois par minute ; au-delà, plus rien ne répondait et rien ne le disait : les conversations ne s'ouvraient plus.
+  - Ces erreurs sont maintenant journalisées et signalées, sans arrêter le moteur.
+  - S'il s'arrête quand même plusieurs fois de suite (manque de mémoire par exemple), un écran l'indique avec le code de sortie et un bouton « Relancer le moteur ». Toutes les fenêtres se reconnectent.
+- **Suppression d'une conversation pendant le travail de ses sous-agents** : les sous-agents continuaient de tourner sur une conversation supprimée, et l'interface les gardait en mémoire. Maintenant, la conversation et tous ses sous-agents sont arrêtés avant la suppression, et chaque sous-agent supprimé disparaît de l'interface. Même chose pour les sous-agents des conversations d'un projet supprimé.
+- **Vue des sous-agents en dialogue détachable** : elle s'ouvre dans un dialogue, agrandissable à toute la fenêtre, avec un bouton pour la détacher dans sa propre fenêtre. Dans la fenêtre à part, « Ouvrir dans la fenêtre principale » y affiche la conversation de l'agent choisi ; la fenêtre se ferme si la conversation est supprimée.
+
 ## 3.0.0-alpha.43 — 2026-12-14
 
 - **Sous-agents en direct, en graphe** : une puce « Voir » sur la ligne « x sous-agents » de la barre latérale ouvre une vue plein écran, mise à jour en temps réel.

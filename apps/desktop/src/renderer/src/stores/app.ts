@@ -12,6 +12,8 @@ export const store = reactive({
   update: null as UpdateState | null,
   ready: false,
   fatal: null as string | null,
+  /** Moteur arrêté et plus relancé automatiquement (code de sortie) : affiché avec un bouton de relance. */
+  engineFailed: null as { code: number | null } | null,
   info: null as AppInfo | null,
   renderer: null as RendererInfo | null,
   settings: null as Settings | null,
@@ -346,10 +348,17 @@ export async function reloadAll(): Promise<void> {
 
 export async function initStore(): Promise<void> {
   wireEvents();
-  store.renderer = await host.info();
-  await reloadAll();
+  host.onEngineFailed((code) => (store.engineFailed = { code }));
   // Moteur relancé après un arrêt inattendu : on relit tout depuis la base.
-  host.onEngineRestarted(() => void reloadAll());
+  host.onEngineRestarted(() => {
+    store.engineFailed = null;
+    void reloadAll();
+  });
+  // Conversation demandée depuis une fenêtre d'outil (vue des sous-agents détachée).
+  host.onOpenConversation((id) => void openConversation(id));
+  store.renderer = await host.info();
+  store.engineFailed = store.renderer?.engineFailed ?? null;
+  await reloadAll();
   store.ready = true;
 }
 

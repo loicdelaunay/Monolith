@@ -10,6 +10,8 @@ export interface RendererInfo {
   controlsWidth: number;
   isPackaged: boolean;
   locale: string;
+  /** Moteur arrêté et plus relancé automatiquement (code de sortie du dernier arrêt) ; null s'il tourne. */
+  engineFailed: { code: number | null } | null;
 }
 
 export interface BrowserTabInfo {
@@ -60,6 +62,12 @@ export interface HostApi {
   showItemInFolder(path: string): Promise<void>;
   /** Ouvre (ou ramène au premier plan) la fenêtre d'un outil dédié. */
   openToolWindow(tool: string, title: string): Promise<boolean>;
+  /** Ouvre (ou ramène au premier plan) la vue des sous-agents d'une conversation dans sa propre fenêtre. */
+  openSwarmWindow(conversationId: number, title: string): Promise<boolean>;
+  /** Depuis une fenêtre d'outil : ouvre une conversation dans la fenêtre principale et la ramène au premier plan. */
+  openInMain(conversationId: number): Promise<boolean>;
+  /** Fenêtre principale : conversation à ouvrir, demandée depuis une fenêtre d'outil. */
+  onOpenConversation(listener: (conversationId: number) => void): () => void;
   /** Ouvre un fichier existant avec l'application par défaut (exécutables refusés) ; message d'erreur ou chaîne vide. */
   openPath(path: string): Promise<string>;
   /** Dialogue « Enregistrer sous » puis écriture du texte ; retourne le chemin ou null si annulé. */
@@ -83,6 +91,10 @@ export interface HostApi {
     onState(listener: (state: BrowserStateInfo) => void): () => void;
   };
   onEngineRestarted(listener: () => void): () => void;
+  /** Moteur arrêté plusieurs fois de suite et plus relancé automatiquement (code de sortie). */
+  onEngineFailed(listener: (code: number | null) => void): () => void;
+  /** Relance du moteur demandée par l'utilisateur. */
+  restartEngine(): Promise<boolean>;
 }
 
 export interface EngineBridge {

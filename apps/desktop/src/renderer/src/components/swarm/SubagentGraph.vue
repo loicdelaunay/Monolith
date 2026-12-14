@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Conversation, Id, Message, SubagentItem, ToolCallRecord } from '@monolith/contracts';
+import { host } from '../../api.ts';
 import { ensureMessages, messagesOf, openConversation, providerById, store, subagentsOf } from '../../stores/app.ts';
 import { uiState } from '../../ui-state.ts';
 import ProviderLogo from '../ProviderLogo.vue';
@@ -13,7 +14,10 @@ import RoleAvatar, { ROLE_COLORS, roleKind, type RoleKind } from './RoleAvatar.v
  * et ce qu'il fait en ce moment ; les liens montrent les échanges réels : une tâche confiée par le
  * parent, un rapport rendu à la fin. Les sous-agents ne communiquent pas entre eux.
  */
+const props = defineProps<{ rootId: Id; mode: 'dialog' | 'window' }>();
 const { t, te, locale } = useI18n();
+/** Dialogue agrandi à toute la fenêtre. */
+const maximized = ref(false);
 
 type Status = 'running' | 'waiting' | 'done' | 'error' | 'cancelled' | 'budget' | 'interrupted' | 'idle';
 interface TreeItem {
@@ -22,7 +26,7 @@ interface TreeItem {
   depth: number;
 }
 
-const root = computed(() => (uiState.subagentGraph !== null ? (store.conversations.get(uiState.subagentGraph) ?? null) : null));
+const root = computed(() => store.conversations.get(props.rootId) ?? null);
 const tree = computed<TreeItem[]>(() => {
   const r = root.value;
   if (!r) return [];
@@ -317,8 +321,19 @@ const detail = computed(() => {
 });
 const duration = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);
 function openNode(id: Id) {
+  // Fenêtre à part : la conversation s'ouvre dans la fenêtre principale, la vue reste affichée.
+  if (props.mode === 'window') {
+    void host.openInMain(id);
+    return;
+  }
   close();
   void openConversation(id);
+}
+/** Vue détachée dans sa propre fenêtre ; le dialogue se ferme. */
+async function popOut() {
+  const r = root.value;
+  if (!r) return;
+  if (await host.openSwarmWindow(r.id, `${t('swarm.title')} — ${r.title}`).catch(() => false)) close();
 }
 
 const counts = computed(() => {
@@ -404,19 +419,26 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey);
 });
 function close() {
-  uiState.subagentGraph = null;
+  if (props.mode === 'window') window.close();
+  else uiState.subagentGraph = null;
 }
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') close();
+  if (e.key === 'Escape' && props.mode === 'dialog') close();
   else if (e.key === '0' && !(e.target as HTMLElement | null)?.closest('input, textarea')) fit();
 }
-// Conversation supprimée pendant l'affichage.
-watch(root, (r) => !r && close());
+// Conversation supprimée pendant l'affichage (une fois la liste chargée, pour la fenêtre à part).
+watch(root, (r) => !r && store.ready && close());
+// Taille du dialogue changée : la vue se réajuste.
+watch(maximized, async () => {
+  await nextTick();
+  fit();
+});
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="root" class="swarm" role="dialog" aria-modal="true" :aria-label="t('swarm.title')">
+  <Teleport to="body" :disabled="mode === 'window'">
+    <div v-if="mode === 'dialog'" class="backdrop" @click="close" />
+    <div v-if="root" class="swarm" :class="[mode, { maximized }]" :role="mode === 'dialog' ? 'dialog' : 'main'" :aria-modal="mode === 'dialog' ? 'true' : undefined" :aria-label="t('swarm.title')">
       <header class="bar">
         <div class="heading">
           <i class="pi pi-share-alt" />
@@ -433,7 +455,12 @@ watch(root, (r) => !r && close());
           <button type="button" class="mh-icon-btn" :aria-label="t('diagram.zoomOut')" v-tooltip.bottom="t('diagram.zoomOut')" @click="zoomAt(0.8)"><i class="pi pi-search-minus" /></button>
           <button type="button" class="mh-icon-btn" :aria-label="t('diagram.zoomIn')" v-tooltip.bottom="t('diagram.zoomIn')" @click="zoomAt(1.25)"><i class="pi pi-search-plus" /></button>
           <button type="button" class="mh-icon-btn" :aria-label="t('diagram.fit')" v-tooltip.bottom="`${t('diagram.fit')} (0)`" @click="fit"><i class="pi pi-expand" /></button>
-          <button type="button" class="mh-icon-btn" :aria-label="t('common.close')" v-tooltip.bottom="t('swarm.close')" @click="close"><i class="pi pi-times" /></button>
+          <template v-if="mode === 'dialog'">
+            <span class="sep" aria-hidden="true" />
+            <button type="button" class="mh-icon-btn" :aria-label="t('swarm.popOut')" v-tooltip.bottom="t('swarm.popOut')" @click="popOut"><i class="pi pi-external-link" /></button>
+            <button type="button" class="mh-icon-btn" :aria-pressed="maximized" :aria-label="maximized ? t('swarm.restore') : t('swarm.maximize')" v-tooltip.bottom="maximized ? t('swarm.restore') : t('swarm.maximize')" @click="maximized = !maximized"><i class="pi" :class="maximized ? 'pi-window-minimize' : 'pi-window-maximize'" /></button>
+            <button type="button" class="mh-icon-btn" :aria-label="t('common.close')" v-tooltip.bottom="t('swarm.close')" @click="close"><i class="pi pi-times" /></button>
+          </template>
         </div>
       </header>
 
@@ -517,7 +544,7 @@ watch(root, (r) => !r && close());
             <h3>{{ t('swarm.report') }}</h3>
             <pre class="text">{{ detail.report }}</pre>
           </section>
-          <button type="button" class="open" @click="openNode(selected.item.conv.id)"><i class="pi pi-external-link" /> {{ t('swarm.openConversation') }}</button>
+          <button type="button" class="open" @click="openNode(selected.item.conv.id)"><i class="pi pi-comments" /> {{ mode === 'window' ? t('swarm.openInMain') : t('swarm.openConversation') }}</button>
         </aside>
       </div>
 
@@ -543,14 +570,42 @@ watch(root, (r) => !r && close());
 </template>
 
 <style scoped>
-.swarm {
+.backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1150;
+  z-index: 1149;
+  background: rgb(0 0 0 / 35%);
+}
+.swarm {
   display: grid;
   grid-template-rows: auto 1fr auto;
+  min-height: 0;
   background: var(--mh-bg);
   color: var(--mh-text);
+}
+.swarm.dialog {
+  position: fixed;
+  inset: max(24px, 5vh) max(24px, 5vw);
+  z-index: 1150;
+  overflow: hidden;
+  border: 1px solid var(--mh-border);
+  border-radius: 14px;
+  box-shadow: 0 18px 60px rgb(0 0 0 / 30%);
+}
+.swarm.dialog.maximized {
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+}
+.swarm.window {
+  flex: 1;
+}
+.sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  align-self: center;
+  background: var(--mh-border);
 }
 .bar {
   display: flex;
@@ -607,6 +662,7 @@ watch(root, (r) => !r && close());
 }
 .tools {
   display: flex;
+  align-items: center;
   gap: 2px;
 }
 .body {

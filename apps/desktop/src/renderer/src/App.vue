@@ -8,6 +8,7 @@ import { useI18n } from 'vue-i18n';
 import Toast from 'primevue/toast';
 import ConfirmDialog from 'primevue/confirmdialog';
 import ProgressSpinner from 'primevue/progressspinner';
+import Button from 'primevue/button';
 import { useToast } from 'primevue/usetoast';
 import { comboFromEvent, nextMode, nextReasoning, resolveLocale, shortcutPatch, type Settings } from '@monolith/contracts';
 import { api, host, errorMessage } from './api.ts';
@@ -69,6 +70,27 @@ watch(
   { immediate: true },
 );
 watch(() => brand.value.name, (name) => (document.title = name), { immediate: true });
+/** Fenêtre de la vue des sous-agents d'une conversation (?swarm=…) : le graphe seul. */
+const swarmWindow = (() => {
+  const id = Number(new URLSearchParams(location.search).get('swarm'));
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+})();
+watch(
+  () => [swarmWindow, store.conversations.get(swarmWindow ?? -1)?.title, locale.value, brand.value.name] as const,
+  ([id, title]) => id !== null && (document.title = `${t('swarm.title')}${title ? ` — ${title}` : ''}`),
+  { immediate: true },
+);
+
+// ---------- Moteur arrêté trop souvent : relance à la demande ----------
+const restarting = ref(false);
+const restartFailed = ref(false);
+async function restartEngine() {
+  restarting.value = true;
+  restartFailed.value = false;
+  const ok = await host.restartEngine().catch(() => false);
+  restarting.value = false;
+  restartFailed.value = !ok;
+}
 const layout = computed(() => store.settings?.layout);
 watch(() => store.settings?.render, (r) => r && setRenderOptions({ ...r }), { deep: true, immediate: true });
 
@@ -168,6 +190,9 @@ onBeforeUnmount(() => {
     <div v-else-if="toolWindow" class="mh-tool-window">
       <StudioDialog />
     </div>
+    <div v-else-if="swarmWindow !== null" class="mh-tool-window">
+      <SubagentGraph :root-id="swarmWindow" mode="window" />
+    </div>
     <div v-else class="mh-main">
       <button v-if="!customTitleBar" type="button" class="mh-burger-floating" :aria-label="layout?.sidebarCollapsed ? t('titlebar.showSidebar') : t('titlebar.hideSidebar')" :aria-expanded="!layout?.sidebarCollapsed" @click="toggleSidebar"><i class="pi pi-bars" /></button>
       <Sidebar v-show="!layout?.sidebarCollapsed" @open-settings="openSettings" />
@@ -184,7 +209,16 @@ onBeforeUnmount(() => {
     <FirstUseDialog />
     <FileContextMenu />
     <DiagramViewer />
-    <SubagentGraph v-if="store.ready && uiState.subagentGraph !== null" />
+    <SubagentGraph v-if="store.ready && swarmWindow === null && uiState.subagentGraph !== null" :root-id="uiState.subagentGraph" mode="dialog" />
+    <div v-if="store.engineFailed" class="mh-engine-failed" role="alertdialog" aria-modal="true" aria-labelledby="engine-failed-title" aria-describedby="engine-failed-body">
+      <div class="box">
+        <i class="pi pi-exclamation-triangle" />
+        <strong id="engine-failed-title">{{ t('app.engineFailedTitle') }}</strong>
+        <p id="engine-failed-body">{{ t('app.engineFailedBody', { code: store.engineFailed.code !== null ? t('app.engineFailedCode', { code: store.engineFailed.code }) : '' }) }}</p>
+        <Button :label="t('app.engineRestart')" icon="pi pi-refresh" :loading="restarting" autofocus @click="restartEngine" />
+        <p v-if="restartFailed" class="mh-hint" role="alert">{{ t('app.engineRestartFailed') }}</p>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -224,6 +258,36 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+.mh-engine-failed {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--mh-bg) 70%, transparent);
+  backdrop-filter: blur(2px);
+}
+.mh-engine-failed .box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 460px;
+  padding: 24px;
+  border: 1px solid var(--mh-border);
+  border-radius: 14px;
+  background: var(--mh-surface);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 25%);
+  text-align: center;
+}
+.mh-engine-failed .box > .pi {
+  font-size: 28px;
+  color: var(--mh-danger);
+}
+.mh-engine-failed p {
+  margin: 0;
 }
 .mh-boot {
   flex: 1;

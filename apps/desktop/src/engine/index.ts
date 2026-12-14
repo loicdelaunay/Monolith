@@ -48,6 +48,28 @@ try {
   process.exit(1);
 }
 
+// Erreur non rattrapée (promesse rejetée sans gestionnaire, exception dans un rappel) : journalisée et
+// signalée au lieu d'arrêter le moteur. Un arrêt coupait toutes les fenêtres ; après trois arrêts en une
+// minute, le moteur n'était plus relancé et plus rien ne répondait.
+let lastReported = '';
+let lastReportedAt = 0;
+function unexpected(kind: string, error: unknown): void {
+  try {
+    harness.logger.error('engine', kind, error);
+    const message = error instanceof Error ? error.message : String(error);
+    // Une même erreur répétée n'est signalée qu'une fois par minute.
+    if (message !== lastReported || Date.now() - lastReportedAt > 60_000) {
+      lastReported = message;
+      lastReportedAt = Date.now();
+      harness.events.emit('log.error', { code: 'internal', message: `Erreur interne du moteur (journalisée) : ${message}` });
+    }
+  } catch {
+    /* journal indisponible : rien de plus à faire */
+  }
+}
+process.on('unhandledRejection', (reason) => unexpected('Promesse rejetée non traitée', reason));
+process.on('uncaughtException', (error) => unexpected('Exception non rattrapée', error));
+
 const settings = harness.settings.get();
 parent.postMessage({
   type: 'ready',

@@ -7,6 +7,10 @@ let port: MessagePort | null = null;
 const queue: unknown[] = [];
 const listeners = new Set<(message: unknown) => void>();
 const restartListeners = new Set<() => void>();
+const failedListeners = new Set<(code: number | null) => void>();
+ipcRenderer.on('engine:failed', (_e, code: number | null) => {
+  for (const l of failedListeners) l(code);
+});
 let connectedOnce = false;
 
 ipcRenderer.on('engine:port', (event) => {
@@ -38,6 +42,13 @@ const host: HostApi = {
   openExternal: (url) => ipcRenderer.invoke('host:openExternal', url),
   showItemInFolder: (path) => ipcRenderer.invoke('host:showItemInFolder', path),
   openToolWindow: (tool, title) => ipcRenderer.invoke('host:openToolWindow', tool, title),
+  openSwarmWindow: (conversationId, title) => ipcRenderer.invoke('host:openSwarmWindow', conversationId, title),
+  openInMain: (conversationId) => ipcRenderer.invoke('host:openInMain', conversationId),
+  onOpenConversation: (listener) => {
+    const l = (_e: unknown, id: number) => listener(id);
+    ipcRenderer.on('app:open-conversation', l);
+    return () => ipcRenderer.off('app:open-conversation', l);
+  },
   openPath: (path) => ipcRenderer.invoke('host:openPath', path),
   saveTextFile: (defaultName, content, filters) => ipcRenderer.invoke('host:saveTextFile', defaultName, content, filters),
   saveBinaryFile: (defaultName, dataBase64, filters) => ipcRenderer.invoke('host:saveBinaryFile', defaultName, dataBase64, filters),
@@ -64,6 +75,11 @@ const host: HostApi = {
     restartListeners.add(listener);
     return () => restartListeners.delete(listener);
   },
+  onEngineFailed: (listener) => {
+    failedListeners.add(listener);
+    return () => failedListeners.delete(listener);
+  },
+  restartEngine: () => ipcRenderer.invoke('engine:restart'),
 };
 
 const bridge: MonolithBridge = {

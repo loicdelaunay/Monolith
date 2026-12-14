@@ -177,3 +177,32 @@ describe('sandbox', () => {
     expect(existsSync(join(folder, 'neuf.txt'))).toBe(false);
   });
 });
+
+describe('suppression pendant la délégation', () => {
+  it('arrête les sous-agents, annonce leur suppression et laisse le moteur disponible', async () => {
+    let parentCalls = 0;
+    const { h, conversationId } = await setup((body, kind, res) => {
+      if (kind === 'child') return writeFragmented(res, standardStream('mot '.repeat(300)), 6, 15);
+      parentCalls++;
+      if (parentCalls === 1) return writeFragmented(res, toolStream('delegate_tasks', { tasks: Array.from({ length: 6 }, (_, i) => ({ title: `T${i}`, instructions: `Travail ${i}` })) }, 'd1'));
+      return writeFragmented(res, standardStream('Réponse'));
+    });
+    await h.call('settings.update', { subagents: { maxParallel: 6 } });
+    const other = await h.call('conversations.create', { projectId: null });
+    await h.call('chat.send', { conversationId, input: { text: 'Délègue' } });
+    await expect.poll(async () => (await h.call('subagents.list', { conversationId })).filter((c) => c.generating).length, { timeout: 5000 }).toBeGreaterThan(0);
+    const children = (await h.call('subagents.list', { conversationId })).map((c) => c.id);
+    const deleted: number[] = [];
+    h.events.on('conversation.deleted', ({ id }) => deleted.push(id));
+
+    await h.call('conversations.delete', { id: conversationId });
+    // Plus aucune génération : ni la conversation ni ses sous-agents.
+    expect(h.generation.list().filter((g) => [conversationId, ...children].includes(g.conversationId))).toEqual([]);
+    expect(deleted.sort()).toEqual([conversationId, ...children].sort());
+    expect(await h.call('conversations.list', { includeSubagents: true })).toEqual([expect.objectContaining({ id: other.id })]);
+    // Le moteur répond toujours.
+    await h.call('chat.send', { conversationId: other.id, input: { text: 'Bonjour' } });
+    await h.generation.idle();
+    expect((await h.call('messages.list', { conversationId: other.id })).map((m) => m.status)).toEqual(['complete', 'complete']);
+  });
+});

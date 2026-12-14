@@ -192,7 +192,11 @@ function fromOurWindow(event: IpcMainEvent | IpcMainInvokeEvent): BrowserWindow 
 const TOOL_IDS = new Set(['text', 'images', 'assets', 'benchmark', 'detect', 'dashboard']);
 const toolWindows = new Map<string, BrowserWindow>();
 
-function openToolWindow(tool: string, title: string): void {
+/**
+ * Fenêtre d'outil (`key`) : l'interface seule, sans barre latérale ni conversation, chargée avec `query`.
+ * Outils dédiés (?tool=…) et vue des sous-agents d'une conversation (?swarm=…).
+ */
+function openToolWindow(tool: string, title: string, query: Record<string, string> = { tool }): void {
   const existing = toolWindows.get(tool);
   if (existing && !existing.isDestroyed()) {
     if (existing.isMinimized()) existing.restore();
@@ -229,8 +233,8 @@ function openToolWindow(tool: string, title: string): void {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
-  if (isDev && process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}?tool=${encodeURIComponent(tool)}`);
-  else void win.loadFile(join(__dirname, '../renderer/index.html'), { query: { tool } });
+  if (isDev && process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}?${new URLSearchParams(query).toString()}`);
+  else void win.loadFile(join(__dirname, '../renderer/index.html'), { query });
 }
 
 function registerIpc(): void {
@@ -243,6 +247,27 @@ function registerIpc(): void {
     openToolWindow(tool, typeof title === 'string' ? title.slice(0, 80) : tool);
     return true;
   });
+  ipcMain.handle('host:openSwarmWindow', (event, conversationId: unknown, title: unknown) => {
+    if (!fromOurWindow(event) || typeof conversationId !== 'number' || !Number.isSafeInteger(conversationId) || conversationId <= 0) return false;
+    openToolWindow(`swarm-${conversationId}`, typeof title === 'string' ? title.slice(0, 80) : 'Sous-agents', { swarm: String(conversationId) });
+    return true;
+  });
+  ipcMain.handle('host:openInMain', (event, conversationId: unknown) => {
+    if (!fromOurWindow(event) || typeof conversationId !== 'number' || !Number.isSafeInteger(conversationId) || !mainWindow || mainWindow.isDestroyed()) return false;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+    mainWindow.webContents.send('app:open-conversation', conversationId);
+    return true;
+  });
+  ipcMain.handle('engine:restart', async (event) => {
+    if (!fromOurWindow(event)) return false;
+    try {
+      await engine.restart();
+      return true;
+    } catch {
+      return false;
+    }
+  });
   ipcMain.handle('host:info', (event): RendererInfo | null => {
     const win = fromOurWindow(event);
     if (!win) return null;
@@ -254,6 +279,7 @@ function registerIpc(): void {
       controlsWidth: customTitleBarActive ? 138 : 0,
       isPackaged: app.isPackaged,
       locale: app.getLocale(),
+      engineFailed: engine.failed ? { code: engine.lastExit } : null,
     };
   });
   ipcMain.handle('host:pickDirectory', async (event, title: unknown) => {
@@ -388,6 +414,10 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     protocol.handle(WIDGET_SCHEME, (request) => widgetResponse(request.url));
     registerIpc();
+    // Moteur arrêté trop souvent : chaque fenêtre l'affiche et propose de le relancer.
+    engine.on('failed', (code: number | null) => {
+      for (const w of [mainWindow, ...toolWindows.values()]) if (w && !w.isDestroyed()) w.webContents.send('engine:failed', code);
+    });
     try {
       await engine.start();
     } catch (error) {

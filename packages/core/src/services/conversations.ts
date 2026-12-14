@@ -209,9 +209,19 @@ export class ConversationService {
     return r.changes ? this.changed(id) : null;
   }
 
+  /** Sous-agents d'une conversation à toutes les profondeurs (supprimés avec elle). */
+  descendants(id: Id): Id[] {
+    return this.db
+      .all<{ id: number }>('WITH RECURSIVE tree(id) AS (SELECT id FROM conversations WHERE parent_id = ? UNION ALL SELECT c.id FROM conversations c JOIN tree t ON c.parent_id = t.id) SELECT id FROM tree', id)
+      .map((r) => r.id);
+  }
+
+  /** Supprime une conversation et ses sous-agents ; chaque suppression est annoncée (l'interface les oublie). */
   delete(id: Id): void {
     const c = this.get(id);
+    const subagents = this.descendants(id);
     this.db.run('DELETE FROM conversations WHERE id = ?', id);
+    for (const sub of subagents) this.events.emit('conversation.deleted', { id: sub, projectId: c.projectId });
     this.events.emit('conversation.deleted', { id, projectId: c.projectId });
   }
 

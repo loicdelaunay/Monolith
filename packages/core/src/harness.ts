@@ -608,10 +608,13 @@ export class Harness {
       'projects.update': (p) => this.projects.update(p.id, p.patch),
       'projects.delete': (p) => {
         const ids = this.conversations.list({ projectId: p.id, includeArchived: true }).map((c) => c.id);
-        if (p.deleteConversations && ids.some((id) => this.generation.isActive(id))) {
+        // Sous-agents compris : supprimés avec leur conversation.
+        const subagents = ids.flatMap((id) => this.conversations.descendants(id));
+        if (p.deleteConversations && [...ids, ...subagents].some((id) => this.generation.isActive(id))) {
           throw new HarnessError('busy', 'Une génération est en cours dans ce projet ; annulez-la avant de supprimer.');
         }
         this.projects.delete(p.id, p.deleteConversations);
+        if (p.deleteConversations) for (const id of subagents) this.events.emit('conversation.deleted', { id, projectId: p.id });
         for (const id of ids) {
           if (p.deleteConversations) this.events.emit('conversation.deleted', { id, projectId: p.id });
           else this.events.emit('conversation.changed', { conversation: this.conversations.get(id) });
@@ -634,8 +637,10 @@ export class Harness {
         });
       },
       'conversations.update': (p) => this.conversations.update(p.id, p.patch),
-      'conversations.delete': (p) => {
-        this.generation.cancel(p.id);
+      'conversations.delete': async (p) => {
+        // Générations arrêtées d'abord (la conversation et tous ses sous-agents) : un sous-agent qui
+        // continuait d'écrire dans une conversation supprimée laissait le moteur dans un état incohérent.
+        await this.generation.stop([p.id, ...this.conversations.descendants(p.id)], 5_000);
         this.conversations.delete(p.id);
       },
       'conversations.reorder': (p) => this.conversations.reorder(p.projectId, p.ids),

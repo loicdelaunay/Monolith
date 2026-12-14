@@ -261,6 +261,16 @@ export class GenerationRunner {
     return true;
   }
 
+  /** Annule les générations de ces conversations et attend leur fin (au plus `timeoutMs`). */
+  async stop(conversationIds: Id[], timeoutMs: number): Promise<void> {
+    const jobs = conversationIds.map((id) => this.active.get(id)).filter((j): j is Job => !!j);
+    for (const j of jobs) j.controller.abort(new HarnessError('cancelled', 'Génération annulée'));
+    if (!jobs.length) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.allSettled(jobs.map((j) => j.done)), new Promise<void>((r) => (timer = setTimeout(r, timeoutMs)))]);
+    clearTimeout(timer);
+  }
+
   cancelAll(): void {
     for (const g of this.active.values()) g.controller.abort(new HarnessError('cancelled', 'Arrêt du moteur'));
   }

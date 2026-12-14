@@ -5,6 +5,11 @@ export const en: Messages = {
     name: 'Monolith Harness',
     loading: 'Starting the engine…',
     fatalTitle: 'The engine is not responding',
+    engineFailedTitle: 'The engine stopped',
+    engineFailedBody: 'It stopped several times in a row{code} and is no longer restarted automatically. Your conversations are saved; details are in the application log.',
+    engineFailedCode: ' (code {code})',
+    engineRestart: 'Restart the engine',
+    engineRestartFailed: 'The engine could not restart. Close and reopen the application.',
     readOnly: 'Database opened read-only: it comes from a newer version.',
   },
   common: {
@@ -1542,6 +1547,10 @@ export const en: Messages = {
     noReport: 'No report yet.',
   },
   swarm: {
+    popOut: 'Open in a separate window',
+    maximize: 'Maximize',
+    restore: 'Restore',
+    openInMain: 'Open in the main window',
     view: 'View',
     open: 'Watch subagents live, as a graph',
     openFor: 'View the subagents of “{title}” as a graph',

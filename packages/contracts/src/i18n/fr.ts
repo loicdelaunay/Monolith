@@ -3,6 +3,11 @@ export const fr = {
     name: 'Monolith Harness',
     loading: 'Démarrage du moteur…',
     fatalTitle: 'Le moteur ne répond pas',
+    engineFailedTitle: 'Le moteur s’est arrêté',
+    engineFailedBody: 'Il s’est arrêté plusieurs fois de suite{code} et n’est plus relancé automatiquement. Vos conversations sont enregistrées ; le détail figure dans le journal de l’application.',
+    engineFailedCode: ' (code {code})',
+    engineRestart: 'Relancer le moteur',
+    engineRestartFailed: 'Le moteur n’a pas pu redémarrer. Fermez puis rouvrez l’application.',
     readOnly: 'Base ouverte en lecture seule : elle provient d’une version plus récente.',
   },
   common: {
@@ -1540,6 +1545,10 @@ export const fr = {
     noReport: 'Aucun rapport pour le moment.',
   },
   swarm: {
+    popOut: 'Ouvrir dans une fenêtre à part',
+    maximize: 'Agrandir',
+    restore: 'Réduire',
+    openInMain: 'Ouvrir dans la fenêtre principale',
     view: 'Voir',
     open: 'Voir les sous-agents en direct, en graphe',
     openFor: 'Voir en graphe les sous-agents de « {title} »',
