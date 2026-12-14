@@ -20,7 +20,7 @@ import Menu from 'primevue/menu';
 import { useToast } from 'primevue/usetoast';
 import { ATTACHMENT_LIMITS, type AttachmentRef, type Conversation, type ContextUsage, type ConversationPatch, type ReasoningLevel, type CustomSkill, type SkillInfo } from '@monolith/contracts';
 import { api, errorCode, errorMessage, host } from '../api.ts';
-import { messagesOf, store } from '../stores/app.ts';
+import { messagesOf, openConversation, store } from '../stores/app.ts';
 import { attachPaths, uploadFiles, formatSize } from '../lib/attachments.ts';
 import { chatActions } from '../lib/chat-actions.ts';
 import { throughput } from '../lib/format.ts';
@@ -53,6 +53,8 @@ const blockedReason = computed(() => {
   return null;
 });
 const MAX_VISIBLE_LINES = 10;
+/** Conversation d'un sous-agent : le message n'est envoyé qu'à lui, rappelé au-dessus de la saisie. */
+const parentOf = computed(() => (props.conversation.parentId !== null ? (store.conversations.get(props.conversation.parentId) ?? null) : null));
 
 /**
  * Texte lu à chaque saisie, y compris pendant une composition (IME, dictée, suggestions de texte de
@@ -465,6 +467,11 @@ defineExpose({ focus: () => textarea.value?.focus() });
 
 <template>
   <div class="composer" @dragover.prevent @drop="onDrop">
+    <div v-if="parentOf" class="subagent-note" role="note">
+      <i class="pi pi-sitemap" />
+      <span>{{ t('composer.subagentNote', { role: conversation.role ?? t('swarm.roles.general'), parent: parentOf.title }) }}</span>
+      <button type="button" class="link" @click="openConversation(parentOf.id)">{{ t('composer.subagentBack') }}</button>
+    </div>
     <div class="box">
       <ul v-if="slashMatches.length" class="slash" role="listbox" :aria-label="t('composer.commands')">
         <li v-for="(cmd, i) in slashMatches" :key="cmd.name" role="option" :aria-selected="i === slashIndex" :class="{ active: i === slashIndex }" @mousedown.prevent="runSlash(cmd)">
@@ -483,7 +490,7 @@ defineExpose({ focus: () => textarea.value?.focus() });
         :value="text"
         class="input"
         rows="1"
-        :placeholder="generating ? t('composer.placeholderBusy') : t('chat.placeholder')"
+        :placeholder="generating ? t('composer.placeholderBusy') : parentOf ? t('composer.placeholderSubagent') : t('chat.placeholder')"
         :aria-label="t('chat.placeholder')"
         spellcheck="true"
         @input="onInput"
@@ -671,6 +678,34 @@ defineExpose({ focus: () => textarea.value?.focus() });
 .p-button.blocked {
   opacity: 0.45;
   cursor: default;
+}
+.subagent-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 900px;
+  margin: 0 auto 6px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--mh-warning) 45%, var(--mh-border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mh-warning) 10%, transparent);
+  font-size: 12.5px;
+}
+.subagent-note span {
+  flex: 1;
+  min-width: 0;
+}
+.subagent-note .link {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mh-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.subagent-note .link:hover {
+  text-decoration: underline;
 }
 .preparing {
   display: flex;

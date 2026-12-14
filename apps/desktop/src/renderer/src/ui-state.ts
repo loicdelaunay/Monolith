@@ -40,4 +40,6 @@ export const uiState = reactive({
   liveCode: false,
   /** Diagramme Mermaid agrandi (SVG rendu) ; null : visionneuse fermée. */
   diagram: null as string | null,
+  /** Vue en graphe des sous-agents d'une conversation (racine) ; null : fermée. */
+  subagentGraph: null as Id | null,
 });

@@ -3,11 +3,15 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Conversation } from '@monolith/contracts';
 import { attentionOf, openConversation, store, subagentsOf } from '../stores/app.ts';
+import { uiState } from '../ui-state.ts';
 import ConversationStatus from './ConversationStatus.vue';
 
 /**
  * Sous-conversations des agents délégués, sous leur conversation parente dans la barre latérale :
- * repliables, ouvertes d'office quand l'une d'elles travaille ou est affichée.
+ * repliables, ouvertes d'office quand l'une d'elles est affichée. Pas quand elles se mettent à
+ * travailler : les lignes insérées décalaient les conversations du dessous au moment du clic, qui
+ * ouvrait alors un sous-agent (le message suivant lui était envoyé). L'activité reste signalée sur
+ * la ligne repliée.
  */
 const props = defineProps<{ parent: Conversation; depth?: number }>();
 const { t } = useI18n();
@@ -18,17 +22,24 @@ const containsActive = computed(() => {
   return seek(props.parent.id);
 });
 const open = ref(false);
-watch([busy, containsActive], ([b, a]) => (b || a) && (open.value = true), { immediate: true });
+watch(containsActive, (a) => a && (open.value = true), { immediate: true });
+const running = computed(() => children.value.filter((c) => c.generating).length);
 </script>
 
 <template>
   <div v-if="children.length" class="subagents" :style="{ '--level': depth ?? 0 }">
-    <button type="button" class="toggle" :aria-expanded="open" @click="open = !open">
-      <i class="pi chevron" :class="open ? 'pi-angle-down' : 'pi-angle-right'" />
-      <i class="pi pi-sitemap" />
-      <span>{{ t('sidebar.subagents', { n: children.length }) }}</span>
-      <ConversationStatus v-if="busy && !open" :conversations="children" />
-    </button>
+    <div class="head">
+      <button type="button" class="toggle" :aria-expanded="open" @click="open = !open">
+        <i class="pi chevron" :class="open ? 'pi-angle-down' : 'pi-angle-right'" />
+        <i class="pi pi-sitemap" />
+        <span class="count">{{ t('sidebar.subagents', { n: children.length }) }}</span>
+        <ConversationStatus v-if="busy && !open" :conversations="children" />
+      </button>
+      <button v-if="!depth" type="button" class="view" :class="{ live: running > 0 }" :aria-label="t('swarm.openFor', { title: parent.title })" v-tooltip.right="t('swarm.open')" @click="uiState.subagentGraph = parent.id">
+        <span v-if="running" class="pulse" aria-hidden="true" />
+        {{ t('swarm.view') }}
+      </button>
+    </div>
     <ul v-if="open">
       <li v-for="c in children" :key="c.id">
         <button type="button" class="child" :class="{ active: store.activeId === c.id }" :aria-current="store.activeId === c.id ? 'page' : undefined" :title="c.title" @click="openConversation(c.id)">
@@ -54,6 +65,61 @@ ul {
   padding: 0 0 2px 10px;
   border-left: 1px solid var(--mh-border);
   margin-left: 6px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.head .toggle {
+  flex: 1;
+}
+.count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.view {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--mh-border);
+  border-radius: 999px;
+  background: var(--mh-surface);
+  color: var(--mh-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.view:hover,
+.view:focus-visible {
+  border-color: var(--mh-accent);
+  color: var(--mh-accent);
+}
+.view.live {
+  color: var(--mh-text);
+}
+.pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mh-success);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse {
+    animation: none;
+  }
 }
 .toggle,
 .child {

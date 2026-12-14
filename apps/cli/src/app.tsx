@@ -47,6 +47,31 @@ interface Props {
 let keySeq = 0;
 const nextKey = () => `k${++keySeq}`;
 
+/** Question posée par un outil, avec la conversation racine qui l'a déclenchée (sous-agents compris). */
+interface PendingQuestion {
+  conversationId: Id;
+  callId: string;
+  questions: Question[];
+  index: number;
+  answers: { questionId: string; optionIds: string[]; text: string | null }[];
+  rootId: Id;
+  /** Sous-agent qui pose la question (rôle et titre) ; null pour une conversation principale. */
+  from: string | null;
+}
+const sameQuestion = (a: Pick<PendingQuestion, 'conversationId' | 'callId'>, b: Pick<PendingQuestion, 'conversationId' | 'callId'>) => a.conversationId === b.conversationId && a.callId === b.callId;
+
+/** Conversation principale d'une conversation (en remontant les sous-agents) et libellé du sous-agent. */
+async function originOf(client: HarnessClient, id: Id): Promise<{ rootId: Id; title: string; label: string | null }> {
+  try {
+    const own = await client.call('conversations.get', { id });
+    let c = own;
+    for (let i = 0; i < 6 && c.parentId !== null; i++) c = await client.call('conversations.get', { id: c.parentId });
+    return { rootId: c.id, title: c.title, label: own.parentId !== null ? `${own.role ?? '—'} · ${own.title.replace(/^↳\s*/, '')}` : null };
+  } catch {
+    return { rootId: id, title: String(id), label: null };
+  }
+}
+
 function errorText(locale: Locale, e: unknown): string {
   if (e instanceof HarnessError) {
     const label = translate(locale, `errors.${e.code}`);
@@ -199,19 +224,29 @@ export function App({ client, locale, dataDir, changelog }: Props) {
   const [selection, setSelection] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState<{ prompt: string; run: () => Promise<void> } | null>(null);
   const [queue, setQueue] = useState<QueuedInput[]>([]);
-  const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
+  /** `from` : conversation d'origine quand ce n'est pas celle qui est ouverte (sous-agent, autre conversation). */
+  const [permissions, setPermissions] = useState<(PermissionRequest & { from: string | null })[]>([]);
   const [loops, setLoops] = useState<LoopReport[]>([]);
-  const [question, setQuestion] = useState<{ conversationId: number; callId: string; questions: Question[]; index: number; answers: { questionId: string; optionIds: string[]; text: string | null }[] } | null>(null);
+  /**
+   * Questions en attente, de toutes les conversations. Seules celles de la conversation ouverte et de ses
+   * sous-agents prennent la saisie : sinon la réponse tapée pour une conversation partait à un sous-agent.
+   */
+  const [questions, setQuestions] = useState<PendingQuestion[]>([]);
   const rulesRef = useRef<PermissionRule[]>([]);
   const proposalsRef = useRef<FileProposal[]>([]);
   const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
   const history = useRef(new ed.History());
   const activeRef = useRef<Conversation | null>(null);
+  /** Liste numérotée affichée par /list : /open N ouvre la conversation de ce numéro. */
+  const listedRef = useRef<Conversation[] | null>(null);
   const streamingRef = useRef<Message | null>(null);
   const lastCtrlC = useRef(0);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   activeRef.current = active;
+  const question = active ? (questions.find((q) => q.conversationId === active.id || q.rootId === active.id) ?? null) : null;
+  const updateQuestion = (q: PendingQuestion, next: PendingQuestion | null) =>
+    setQuestions((list) => (next ? list.map((x) => (sameQuestion(x, q) ? next : x)) : list.filter((x) => !sameQuestion(x, q))));
   const theme = useMemo(() => findCliTheme(settings?.cli.theme), [settings?.cli.theme]);
 
   const note = useCallback((text: string, tone: 'muted' | 'error' | 'success' | 'accent' = 'muted') => {
@@ -239,6 +274,8 @@ export function App({ client, locale, dataDir, changelog }: Props) {
       client.on('projects.changed', ({ projects }) => setProjects(projects)),
       client.on('providers.changed', ({ providers }) => setProviders(providers)),
       client.on('conversation.changed', ({ conversation }) => {
+        // Sous-agents : hors de la liste des conversations (comme au chargement).
+        if (conversation.parentId !== null) return;
         setConversations((list) => {
           const others = list.filter((x) => x.id !== conversation.id);
           return conversation.archived ? others : [conversation, ...others];
@@ -279,11 +316,23 @@ export function App({ client, locale, dataDir, changelog }: Props) {
         if (compaction.conversationId === activeRef.current?.id) note(t(compaction.trigger === 'auto' ? 'chat.compactedAuto' : 'chat.compactedManual', { date: new Date(compaction.createdAt).toLocaleString() }), 'accent');
       }),
       client.on('log.error', (e) => note(`${t(`errors.${e.code}`)} — ${e.message}`, 'error')),
-      client.on('permission.requested', (r) => setPermissions((list) => [...list, r])),
+      client.on('permission.requested', (r) => {
+        void originOf(client, r.conversationId).then((o) => {
+          const from = activeRef.current?.id === r.conversationId ? null : o.label ?? o.title;
+          setPermissions((list) => [...list, { ...r, from }]);
+        });
+      }),
       client.on('permission.resolved', ({ requestId }) => setPermissions((list) => list.filter((r) => r.requestId !== requestId))),
       client.on('loop.detected', (r) => setLoops((list) => [...list, r])),
       client.on('loop.resolved', ({ conversationId }) => setLoops((list) => list.filter((r) => r.conversationId !== conversationId))),
-      client.on('question.requested', (q) => setQuestion({ ...q, index: 0, answers: [] })),
+      client.on('question.requested', (q) => {
+        void originOf(client, q.conversationId).then((o) => {
+          setQuestions((list) => [...list, { ...q, index: 0, answers: [], rootId: o.rootId, from: o.label }]);
+          const a = activeRef.current;
+          if (!a || (q.conversationId !== a.id && o.rootId !== a.id)) note(t('cli.questionElsewhere', { title: sanitize(o.title) }), 'accent');
+        });
+      }),
+      client.on('question.resolved', ({ conversationId, callId }) => setQuestions((list) => list.filter((x) => !sameQuestion(x, { conversationId, callId })))),
       client.on('generation.state', (s) => {
         if (s.conversationId !== activeRef.current?.id) return;
         setGen(s.status === 'finished' ? null : s);
@@ -359,15 +408,18 @@ export function App({ client, locale, dataDir, changelog }: Props) {
       }
       case 'list': {
         const list = await client.call('conversations.list', { includeArchived: arg === 'all' });
+        listedRef.current = list;
         setConversations(list.filter((x) => !x.archived));
         if (list.length === 0) return note(t('sidebar.noConversations'));
         note(list.map((x, i) => `${String(i + 1).padStart(3)}. ${x.pinned ? '📌 ' : x.favorite ? '★ ' : ''}${sanitize(x.title)}  [${projectName(x.projectId)}]${x.archived ? ` (${t('conversation.archived')})` : ''}${x.generating ? ' …' : ''}`).join('\n'));
         return;
       }
       case 'open': {
-        const list = await client.call('conversations.list', { includeArchived: true });
         const n = Number(arg);
-        const target = Number.isInteger(n) && n > 0 ? list[n - 1] : list.find((x) => x.title.toLowerCase().includes(arg.toLowerCase()));
+        const numbered = Number.isInteger(n) && n > 0;
+        // Numéro : celui de la dernière liste affichée (les archives n'y figurent que pour « /list all »).
+        const list = numbered && listedRef.current ? listedRef.current : await client.call('conversations.list', { includeArchived: !numbered });
+        const target = numbered ? list[n - 1] : list.find((x) => x.title.toLowerCase().includes(arg.toLowerCase()));
         if (!target) return note(t('sidebar.noResults'), 'error');
         await openConversation(target);
         return;
@@ -764,7 +816,7 @@ export function App({ client, locale, dataDir, changelog }: Props) {
     }
     if (question && key.escape) {
       const q = question;
-      setQuestion(null);
+      updateQuestion(q, null);
       void client.call('questions.answer', { conversationId: q.conversationId, callId: q.callId, answers: null });
       return;
     }
@@ -777,9 +829,9 @@ export function App({ client, locale, dataDir, changelog }: Props) {
       const text = optionIds.length ? null : raw || null;
       setEditor(ed.empty());
       const answers = [...q.answers, { questionId: current.id, optionIds, text }];
-      if (q.index + 1 < q.questions.length) setQuestion({ ...q, index: q.index + 1, answers });
+      if (q.index + 1 < q.questions.length) updateQuestion(q, { ...q, index: q.index + 1, answers });
       else {
-        setQuestion(null);
+        updateQuestion(q, null);
         void client.call('questions.answer', { conversationId: q.conversationId, callId: q.callId, answers });
       }
       return;
@@ -909,6 +961,7 @@ export function App({ client, locale, dataDir, changelog }: Props) {
       {permissions[0] ? (
         <Box flexDirection="column" borderStyle="round" borderColor={theme.warning} paddingX={1}>
           <Text color={theme.warning} bold>{`🛡 ${t('permission.title')} — ${permissions[0].tool}`}</Text>
+          {permissions[0].from ? <Text color={theme.warning}>{t('cli.permissionFrom', { from: sanitize(permissions[0].from) })}</Text> : null}
           {permissions[0].target ? <Text>{`${t('permission.target')} : ${sanitize(permissions[0].target)}`}</Text> : null}
           {permissions[0].preview?.kind === 'command' ? <Text color={theme.code}>{`$ ${sanitize(permissions[0].preview.command)}`}</Text> : null}
           {permissions[0].preview?.kind === 'changes'
@@ -925,6 +978,7 @@ export function App({ client, locale, dataDir, changelog }: Props) {
         </Box>
       ) : question ? (
         <Box flexDirection="column" borderStyle="round" borderColor={theme.accent} paddingX={1}>
+          {question.from ? <Text color={theme.accent}>{t('cli.questionFrom', { from: sanitize(question.from) })}</Text> : null}
           <Text color={theme.accent} bold>{`? ${sanitize(question.questions[question.index]!.prompt)}  (${question.index + 1}/${question.questions.length})`}</Text>
           {(question.questions[question.index]!.options ?? []).map((o, i) => <Text key={o.id}>{`  ${i + 1}. ${sanitize(o.label)}${o.description ? ` — ${sanitize(o.description)}` : ''}`}</Text>)}
           <Text color={theme.muted}>{question.questions[question.index]!.kind === 'multiple' ? t('cli.questionMultiple') : question.questions[question.index]!.kind === 'text' ? t('cli.questionText') : t('cli.questionSingle')}</Text>

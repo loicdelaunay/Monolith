@@ -37,6 +37,8 @@ export const store = reactive({
 
 /** Messages par conversation ouverte. `shallowRef` : on déclenche le rendu explicitement. */
 const messageCache = new Map<Id, ShallowRef<Message[]>>();
+/** Conversations dont les messages ont été lus depuis le moteur (une entrée vide du cache ne suffit pas). */
+const loadedIds = new Set<Id>();
 
 export function messagesOf(conversationId: Id) {
   let ref = messageCache.get(conversationId);
@@ -136,11 +138,31 @@ export async function loadMessages(conversationId: Id): Promise<void> {
       api.call('proposals.list', { conversationId }),
     ]);
     ref.value = messages;
+    loadedIds.add(conversationId);
     store.proposals.set(conversationId, proposals);
     store.queues.set(conversationId, queue);
     store.compactions.set(conversationId, compactions);
   } finally {
     store.loadingMessages = false;
+  }
+}
+
+/**
+ * Messages d'une conversation suivie hors du chat (vue des sous-agents) : lus une fois, puis tenus à
+ * jour par les événements du moteur comme ceux de la conversation affichée.
+ */
+export async function ensureMessages(conversationId: Id): Promise<void> {
+  if (loadedIds.has(conversationId) && messageCache.has(conversationId)) return;
+  loadedIds.add(conversationId);
+  const ref = messagesOf(conversationId);
+  try {
+    const listed = await api.call('messages.list', { conversationId });
+    // Messages arrivés par les événements pendant la lecture : gardés s'ils manquent à la liste.
+    const known = new Set(listed.map((m) => m.id));
+    ref.value = [...listed, ...ref.value.filter((m) => !known.has(m.id))];
+  } catch (e) {
+    loadedIds.delete(conversationId);
+    throw e;
   }
 }
 
@@ -155,6 +177,7 @@ function releaseMessages(): void {
   for (const id of [...messageCache.keys()]) {
     if (id === store.activeId || recent.includes(id) || store.conversations.get(id)?.generating) continue;
     messageCache.delete(id);
+    loadedIds.delete(id);
   }
 }
 
@@ -221,6 +244,7 @@ function wireEvents(): void {
   api.on('conversation.deleted', ({ id }) => {
     store.conversations.delete(id);
     messageCache.delete(id);
+    loadedIds.delete(id);
     if (store.activeId === id) store.activeId = null;
   });
   api.on('conversations.reordered', ({ ids }) => {

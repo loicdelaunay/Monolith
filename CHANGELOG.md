@@ -2,6 +2,19 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Sous-agents en direct, en graphe** : une puce « Voir » sur la ligne « x sous-agents » de la barre latérale ouvre une vue plein écran, mise à jour en temps réel.
+  - L'orchestrateur est au centre, ses sous-agents autour, et leurs propres sous-agents plus loin. Chaque agent a une petite illustration selon son rôle (explorateur, implémenteur, relecteur, testeur, rédacteur, général).
+  - Chaque nœud montre son rôle, sa tâche, le modèle qui travaille (logo du fournisseur et nom du modèle) et ce qu'il fait en ce moment : outil en cours, texte en cours d'écriture, réflexion, attente de votre réponse.
+  - Les liens montrent les échanges réels : la tâche confiée par le parent (flux animé tant qu'elle est en cours), puis le rapport rendu, et une attente de votre réponse en orange. Les sous-agents ne se parlent pas entre eux, la vue l'indique.
+  - Un clic sur un agent affiche son détail (consigne reçue, rapport, modèle, mode, durée, outils, jetons) ; un double-clic ouvre sa conversation. En bas, le fil des échanges et des actions de tous les agents, horodaté.
+- **Message envoyé à un sous-agent par erreur**
+  - Barre latérale : la liste des sous-agents ne se déplie plus d'elle-même quand ils se mettent à travailler. Les lignes insérées décalaient les conversations du dessous au moment du clic, qui ouvrait alors un sous-agent, et le message suivant lui était envoyé. L'activité reste signalée sur la ligne repliée, et la liste s'ouvre toujours quand la conversation affichée en fait partie.
+  - Dans la conversation d'un sous-agent, un bandeau au-dessus de la saisie rappelle que le message n'est envoyé qu'à ce sous-agent, avec un lien vers la conversation principale.
+  - CLI : une question posée par un sous-agent ou par une autre conversation prenait le prochain message tapé comme réponse, quelle que soit la conversation ouverte. Elle n'est plus affichée que dans sa conversation (et dans celle de son parent, avec le nom du sous-agent) ; ailleurs, une note indique où elle attend. Les demandes d'autorisation indiquent aussi la conversation qui les fait.
+  - CLI : `/open N` ouvre la conversation numéro N de la dernière liste affichée par `/list` (les archives décalaient la numérotation), et les sous-agents n'apparaissent plus dans la liste des conversations.
+
 ## 3.0.0-alpha.42 — 2026-12-11
 
 - **Moins de requêtes relues hors cache** : le début de chaque requête reste identique d'un tour à l'autre, pour que les fournisseurs (Claude, OpenAI, Gemini, DeepSeek, modèles locaux) le relisent depuis leur cache au lieu de le refacturer au tarif plein.

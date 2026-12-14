@@ -189,3 +189,47 @@ describe('autorisations dans le terminal', () => {
     await until(() => stdout.text.includes('Fichier écrit.'));
   });
 });
+
+describe('questions des autres conversations', () => {
+  it('une question posée ailleurs (sous-agent, autre conversation) ne prend pas le message tapé', async () => {
+    const mock = await mockProvider((_req, raw, res) => {
+      const body = JSON.parse(raw || '{}') as { messages: { role: string; content: unknown }[] };
+      const last = JSON.stringify(body.messages.at(-1)?.content ?? '');
+      if (last.includes('Pose une question'))
+        return writeFragmented(res, `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'q1', type: 'function', function: { name: 'ask_user', arguments: JSON.stringify({ questions: [{ prompt: 'Quelle couleur ?' }] }) } }] }, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`, 50);
+      return writeFragmented(res, standardStream(`Réponse à ${last.slice(1, 20)}`), 50);
+    });
+    cleanups.push(mock.close);
+    const { harness, cleanup } = tempHarness();
+    cleanups.push(cleanup);
+    const p = await harness.call('providers.create', { name: 'Mock', kind: 'openai-compatible', preset: 'custom', baseUrl: mock.url });
+    await harness.call('settings.update', { chat: { defaultProviderId: p.id, defaultModel: 'mock-model', autoNaming: false } });
+    const other = await harness.call('conversations.create', { projectId: null, title: 'Autre' });
+    await harness.call('conversations.update', { id: other.id, patch: { mode: 'agent', agentMode: 'plan' } });
+    const mine = await harness.call('conversations.create', { projectId: null, title: 'Mienne' });
+
+    const stdout = new FakeStdout();
+    const stdin = fakeStdin();
+    lastOutput = () => stdout.text;
+    const app = render(<App client={createInProcessClient(harness)} locale="fr" dataDir="test" changelog="" />, { stdout: stdout as never, stdin: stdin as never, exitOnCtrlC: false, patchConsole: false, debug: true });
+    cleanups.push(() => app.unmount());
+    await until(() => stdout.text.includes('Monolith Harness'));
+    stdin.write('/open Mienne');
+    await until(() => stdout.text.includes('/open Mienne'));
+    stdin.write('\r');
+    await until(() => stdout.text.includes('Mienne'));
+    // L'autre conversation pose une question pendant que l'utilisateur écrit dans la sienne.
+    await harness.call('chat.send', { conversationId: other.id, input: { text: 'Pose une question' } });
+    await until(() => stdout.text.includes('Une question attend votre réponse dans « Autre »'));
+    stdin.write('Bonjour à moi');
+    await until(() => stdout.text.includes('Bonjour à moi'));
+    stdin.write('\r');
+    await until(async () => (await harness.call('messages.list', { conversationId: mine.id })).some((m) => m.role === 'user'));
+    const sent = (await harness.call('messages.list', { conversationId: mine.id })).find((m) => m.role === 'user')!;
+    expect(sent.parts).toEqual([{ type: 'text', text: 'Bonjour à moi' }]);
+    // La question de l'autre conversation attend toujours sa réponse.
+    expect((await harness.call('conversations.get', { id: other.id })).attention).toBe('question');
+    await harness.call('chat.cancel', { conversationId: other.id });
+    await harness.generation.idle();
+  });
+});
