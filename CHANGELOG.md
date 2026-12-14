@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.45 — 2026-12-14
 
 - **Mettre à jour les modèles** : nouveau bouton à côté d'« Importer le catalogue » (Réglages › Fournisseurs › Modèles).
   - Il ajoute les modèles du catalogue qui manquent, désactivés et signalés « Nouveau » en haut de la liste, et retire ceux du catalogue qui n'y figurent plus.
