@@ -90,6 +90,38 @@ export interface ConversationBudget {
 
 export type ReasoningLevel = 'auto' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'on';
 
+/**
+ * Niveaux de réflexion du moins élevé au plus élevé : ordre de tous les sélecteurs. « Activée » (sans
+ * intensité, modèles à simple interrupteur) suit « Sans réflexion ».
+ */
+export const REASONING_ORDER: ReasoningLevel[] = ['none', 'on', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+/** Niveaux triés du moins élevé au plus élevé, sans doublon ni valeur inconnue (« Auto » en tête s'il y figure). */
+export function sortLevels(levels: readonly ReasoningLevel[]): ReasoningLevel[] {
+  const set = new Set(levels);
+  return [...(set.has('auto') ? (['auto'] as ReasoningLevel[]) : []), ...REASONING_ORDER.filter((l) => set.has(l))];
+}
+
+/**
+ * Préréglages de réflexion connus, proposés dans la configuration d'un modèle : niveaux documentés par
+ * les fournisseurs pour des familles de modèles (à choisir quand le catalogue ne les déclare pas).
+ */
+export const REASONING_PRESETS: { id: string; name: string; levels: ReasoningLevel[] }[] = [
+  { id: 'deepseek-v4', name: 'DeepSeek V4 (Flash, Pro)', levels: ['none', 'low', 'high', 'max'] },
+  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5, Fable, Mythos', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'claude-5', name: 'Claude Sonnet 5.5, Opus 5, Haiku 5.5, Opus 4.7/4.8', levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'claude-4-6', name: 'Claude Opus 4.6, Sonnet 4.6', levels: ['none', 'low', 'medium', 'high', 'max'] },
+  { id: 'gpt-5-2', name: 'OpenAI GPT-5.2 et suivants', levels: ['none', 'low', 'medium', 'high', 'xhigh'] },
+  { id: 'gpt-5-1', name: 'OpenAI GPT-5.1', levels: ['none', 'low', 'medium', 'high'] },
+  { id: 'gpt-5', name: 'OpenAI GPT-5 (mini, nano)', levels: ['minimal', 'low', 'medium', 'high'] },
+  { id: 'openai-o', name: 'OpenAI o1, o3, o4-mini ; gpt-oss', levels: ['low', 'medium', 'high'] },
+  { id: 'gemini-3-pro', name: 'Gemini 3 Pro', levels: ['low', 'high'] },
+  { id: 'gemini-3-flash', name: 'Gemini 3 Flash', levels: ['minimal', 'low', 'medium', 'high'] },
+  { id: 'gemini-2-5-flash', name: 'Gemini 2.5 Flash', levels: ['none', 'low', 'medium', 'high'] },
+  { id: 'gemini-2-5-pro', name: 'Gemini 2.5 Pro', levels: ['low', 'medium', 'high'] },
+  { id: 'toggle', name: 'Activable sans intensité (GLM de Z.ai…)', levels: ['none', 'on'] },
+];
+
 export type MessageRole = 'user' | 'assistant' | 'system';
 export type MessageStatus = 'complete' | 'streaming' | 'error' | 'cancelled' | 'interrupted';
 
@@ -199,12 +231,26 @@ export type ProviderKind =
 export interface ProviderModel {
   id: string;
   label: string;
+  /** Nom choisi par l'utilisateur, affiché à la place du libellé dans les sélecteurs. */
+  alias?: string | null;
   /** Présent dans le sélecteur du chat. */
   enabled: boolean;
   contextWindow: number | null;
   maxOutputTokens: number | null;
   source: 'catalog' | 'manual';
   capabilities: ModelCapabilities;
+}
+
+/** Nom affiché d'un modèle : son alias s'il en a un, sinon son libellé. */
+export function modelName(m: Pick<ProviderModel, 'label' | 'alias'>): string {
+  return m.alias?.trim() || m.label;
+}
+
+/** Résultat de la mise à jour des modèles d'une connexion depuis le catalogue du fournisseur. */
+export interface ModelsSyncResult {
+  provider: Provider;
+  added: string[];
+  removed: string[];
 }
 
 export interface ModelCapabilities {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import RadioButton from 'primevue/radiobutton';
@@ -44,7 +45,7 @@ const severity = (d: string) => (d === 'allow' ? 'success' : d === 'deny' ? 'dan
 
 // Validateur du mode Automatique : connexion compatible (pas d'agent externe) et modèle activé.
 const validatorProviders = computed(() => store.providers.filter((p) => p.enabled && p.kind !== 'acp').map((p) => ({ label: p.name, value: p.id })));
-const validatorModels = computed(() => (store.providers.find((p) => p.id === props.draft.permissions.validatorProviderId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: m.label, value: m.id })));
+const validatorModels = computed(() => (store.providers.find((p) => p.id === props.draft.permissions.validatorProviderId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id })));
 function setValidatorProvider(id: number | null) {
   props.draft.permissions.validatorProviderId = id;
   props.draft.permissions.validatorModel = id === null ? null : (validatorModels.value[0]?.value ?? null);

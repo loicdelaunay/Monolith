@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Select from 'primevue/select';
@@ -11,7 +12,7 @@ const emit = defineEmits<{ change: [value: { providerId: Id | null; model: strin
 const { t } = useI18n();
 
 const providers = computed(() => [{ label: props.emptyLabel ?? t('studio.defaultModel'), value: null as Id | null }, ...store.providers.filter((p) => p.enabled && (!props.filter || props.filter(p.kind))).map((p) => ({ label: p.name, value: p.id as Id | null }))]);
-const models = computed(() => (store.providers.find((p) => p.id === props.providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: m.label, value: m.id })));
+const models = computed(() => (store.providers.find((p) => p.id === props.providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id })));
 function setProvider(id: Id | null) {
   const first = store.providers.find((p) => p.id === id)?.models.find((m) => m.enabled)?.id ?? null;
   emit('change', { providerId: id, model: id === null ? null : first });

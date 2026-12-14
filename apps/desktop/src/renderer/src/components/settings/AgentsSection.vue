@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import InputNumber from 'primevue/inputnumber';
@@ -17,7 +18,7 @@ const { t } = useI18n();
 const modeOptions = computed(() => (['auto', 'forced', 'off'] as const).map((v) => ({ value: v, label: t(`settings.subagentsSettings.modes.${v}`) })));
 const agentModes = computed(() => (['plan', 'propose', 'execute'] as const).map((v) => ({ value: v, label: t(`modes.${v}`) })));
 const providerOptions = computed(() => [{ label: '—', value: null }, ...store.providers.map((p) => ({ label: p.name, value: p.id }))]);
-const modelOptions = (p: SubagentPreset) => (store.providers.find((x) => x.id === p.providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: m.label, value: m.id }));
+const modelOptions = (p: SubagentPreset) => (store.providers.find((x) => x.id === p.providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id }));
 function addPreset() {
   const n = props.draft.subagents.presets.length + 1;
   props.draft.subagents.presets.push({ id: `role-${n}`, name: `Rôle ${n}`, description: '', instructions: '', agentMode: 'plan', providerId: null, model: null });

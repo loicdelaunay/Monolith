@@ -13,6 +13,7 @@ import type {
   Provider,
   ProviderKind,
   ProviderModel,
+  ModelsSyncResult,
   ProviderOptions,
   ProviderPreset,
   ReasoningLevel,
@@ -412,6 +413,8 @@ export interface HarnessApi {
   'providers.fetchCatalog': { params: { id: Id }; result: CatalogModel[] };
   /** Réévalue les capacités des modèles enregistrés (catalogue + table documentée) et oublie les niveaux refusés. */
   'providers.refreshModels': { params: { id: Id }; result: Provider };
+  /** Ajoute les modèles du catalogue qui manquent, retire ceux du catalogue qui n'y sont plus, sans toucher aux autres. */
+  'providers.syncModels': { params: { id: Id }; result: ModelsSyncResult };
   'providers.setModels': { params: { id: Id; models: ProviderModel[] }; result: Provider };
 }
 

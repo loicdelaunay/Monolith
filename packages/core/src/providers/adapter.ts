@@ -57,6 +57,11 @@ export interface ChatMessage {
   content: string | ContentPart[];
   /** Appels d'outils émis par l'assistant dans ce message. */
   toolCalls?: ToolCallRequest[];
+  /**
+   * Réflexion transmise par le fournisseur pour ce message de l'assistant (`reasoning_content`).
+   * Renvoyée seulement aux fournisseurs qui l'exigent (DeepSeek en mode réflexion avec des outils).
+   */
+  reasoning?: string;
   /** Réponse d'outil : identifiant de l'appel. */
   toolCallId?: string;
   /**

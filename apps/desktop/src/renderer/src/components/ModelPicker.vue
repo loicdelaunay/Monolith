@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName, sortLevels } from '@monolith/contracts';
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Popover from 'primevue/popover';
@@ -36,7 +37,7 @@ const providers = computed(() => store.providers.filter((p) => p.enabled || p.id
 const shown = computed(() => providerById(browsing.value ?? effectiveProviderId.value));
 const models = computed(() => {
   const q = query.value.trim().toLowerCase();
-  return (shown.value?.models ?? []).filter((m) => (m.enabled || m.id === effectiveModel.value) && (!q || m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q)));
+  return (shown.value?.models ?? []).filter((m) => (m.enabled || m.id === effectiveModel.value) && (!q || m.id.toLowerCase().includes(q) || modelName(m).toLowerCase().includes(q)));
 });
 async function open(e: Event) {
   browsing.value = effectiveProviderId.value;
@@ -57,14 +58,14 @@ function manageModels() {
   uiState.settingsOpen = true;
 }
 /** Bouton : logo du fournisseur et nom du modèle seulement ; la connexion est nommée dans l'infobulle. */
-const label = computed(() => (provider.value ? (model.value?.label ?? effectiveModel.value ?? t('chat.chooseModel')) : t('chat.chooseProvider')));
+const label = computed(() => (provider.value ? ((model.value ? modelName(model.value) : null) ?? effectiveModel.value ?? t('chat.chooseModel')) : t('chat.chooseProvider')));
 const fullLabel = computed(() => (provider.value ? `${provider.value.name} / ${label.value}` : label.value));
 
 // ---------- Réflexion (dans le sélecteur, pour le modèle de la conversation) ----------
 /** Niveaux de réflexion : uniquement ceux déclarés pour le modèle ; Auto seul si inconnus. */
 const levels = computed<ReasoningLevel[]>(() => {
   const caps = model.value?.capabilities;
-  return ['auto', ...(caps?.reasoningLevels ?? []).filter((l) => !caps?.rejectedLevels.includes(l))];
+  return sortLevels(['auto', ...(caps?.reasoningLevels ?? []).filter((l) => !caps?.rejectedLevels.includes(l))]);
 });
 const reasoningUnknown = computed(() => levels.value.length === 1 && props.conversation.reasoningLevel === 'auto');
 const levelLabel = computed(() => t(`reasoningLevels.${props.conversation.reasoningLevel}`));
@@ -96,7 +97,7 @@ const levelLabel = computed(() => t(`reasoningLevels.${props.conversation.reason
           <ul role="listbox" :aria-label="t('chat.model')">
             <li v-for="m in models" :key="m.id">
               <button type="button" class="row" :class="{ active: shown?.id === effectiveProviderId && m.id === effectiveModel }" role="option" :aria-selected="shown?.id === effectiveProviderId && m.id === effectiveModel" @click="pick(shown!.id, m.id)">
-                <span class="name">{{ m.label }}</span>
+                <span class="name">{{ modelName(m) }}</span>
                 <span v-if="m.capabilities.reasoningLevels.length" class="pi pi-sparkles tag" :title="t('chat.reasoning')" />
                 <span v-if="m.capabilities.vision" class="pi pi-image tag" :title="t('settings.providers.vision')" />
               </button>

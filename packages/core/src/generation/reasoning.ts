@@ -41,6 +41,8 @@ const DOCUMENTED: DocumentedRule[] = [
   { presets: ['gemini', 'vertex'], model: /^gemini-3(\.\d+)?-pro/, levels: ['low', 'high'] },
   { presets: ['gemini', 'vertex'], model: /^gemini-3(\.\d+)?-flash/, levels: ['minimal', 'low', 'medium', 'high'] },
   { presets: ['zai'], model: /^glm-(4\.[5-9]|[5-9])/, levels: ['none', 'on'] },
+  // DeepSeek V4 (Flash, Pro) : `reasoning_effort` none (réflexion coupée), low, high (par défaut), max.
+  { presets: ['deepseek'], model: /^deepseek-(flash|v4)/, levels: ['none', 'low', 'high', 'max'] },
   // Claude, quand le catalogue ne déclare pas les capacités (passerelle) : réflexion impossible à couper
   // sur Opus 5.5, Fable et Mythos ; Sonnet 5.5 la réduit aux appels d'outils (`between_tools`).
   { presets: ['anthropic'], model: /^claude-(opus-5-5|fable-|mythos-)/, levels: ['low', 'medium', 'high', 'xhigh', 'max'] },

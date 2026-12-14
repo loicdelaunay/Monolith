@@ -935,6 +935,7 @@ export class Harness {
         }),
       'providers.fetchCatalog': (p) => this.withAbort((signal) => this.providers.fetchCatalog(p.id, signal)),
       'providers.refreshModels': (p) => this.withAbort((signal) => this.providers.refreshModels(p.id, signal)),
+      'providers.syncModels': (p) => this.withAbort((signal) => this.providers.syncModels(p.id, signal)),
       'providers.setModels': (p) => this.providers.setModels(p.id, p.models),
     } satisfies { [M in keyof HarnessApi]: Handler<M> };
   }

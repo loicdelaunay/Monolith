@@ -2,6 +2,19 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Mettre à jour les modèles** : nouveau bouton à côté d'« Importer le catalogue » (Réglages › Fournisseurs › Modèles).
+  - Il ajoute les modèles du catalogue qui manquent, désactivés et signalés « Nouveau » en haut de la liste, et retire ceux du catalogue qui n'y figurent plus.
+  - Il ne touche pas aux autres modèles : activation, limites, capacités et alias sont conservés, ainsi que les modèles ajoutés à la main.
+  - Si le fournisseur renvoie un catalogue vide, rien n'est retiré.
+- **Alias de modèle** : dans la configuration d'un modèle, un alias remplace le libellé du catalogue dans le sélecteur du chat et dans tous les choix de modèle (réglages, raccourcis, sous-agents, tâches planifiées, Atelier, vue des sous-agents).
+- **Niveaux de réflexion triés** : du moins élevé au plus élevé partout (sélecteur, commandes `/`, raccourci de changement de niveau, configuration du modèle), y compris pour les niveaux déjà enregistrés.
+- **Préréglages de réflexion connus** : dans la configuration d'un modèle, un choix de familles remplit les niveaux documentés par le fournisseur (DeepSeek V4, Claude, GPT-5, o-series, Gemini, modèles activables sans intensité). Les niveaux restent modifiables.
+- **DeepSeek V4** :
+  - Les modèles `deepseek-flash` et `deepseek-v4-*` proposent les niveaux Sans réflexion, Faible, Élevée et Maximale, envoyés en `reasoning_effort`.
+  - En mode réflexion avec des outils, DeepSeek exige qu'on lui renvoie la réflexion de chaque réponse précédente (`reasoning_content`), sinon il répond par une erreur 400. Elle est maintenant renvoyée, et seulement à DeepSeek.
+
 ## 3.0.0-alpha.44 — 2026-12-14
 
 - **Moteur arrêté, application bloquée** : une erreur non rattrapée dans le moteur (promesse rejetée sans gestionnaire, exception dans un rappel) l'arrêtait. Il était relancé au plus 3 fois par minute ; au-delà, plus rien ne répondait et rien ne le disait : les conversations ne s'ouvraient plus.

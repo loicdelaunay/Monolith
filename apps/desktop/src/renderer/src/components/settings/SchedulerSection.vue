@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Button from 'primevue/button';
@@ -111,7 +112,7 @@ const modeValue = computed({
   },
 });
 const providerOptions = computed(() => [{ label: t('studio.defaultModel'), value: null }, ...store.providers.filter((p) => p.enabled).map((p) => ({ label: p.name, value: p.id }))]);
-const modelOptions = computed(() => (store.providers.find((p) => p.id === editing.value?.providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: m.label, value: m.id })));
+const modelOptions = computed(() => (store.providers.find((p) => p.id === editing.value?.providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id })));
 function setProvider(v: number | null) {
   if (!editing.value) return;
   editing.value.providerId = v;

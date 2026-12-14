@@ -109,7 +109,7 @@ Un ✅ signifie que l'action est réellement exécutée par le moteur et couvert
 | M-11 | Écran liste/détail, logos locaux, onglets Connexion/Modèles/Avancé | ✅ | ➖ | ⬜ | T1 | CLI : `/providers` (lecture seule). |
 | M-12 | Clé masquée, remplacement explicite, validation non restrictive | ✅ | ✅ | ⬜ | T1 | Aucune règle de préfixe ; seuls espaces, contrôles et non-ASCII refusés. |
 | M-13 | Test de connexion (résultat sous le bouton) | ✅ | ⬜ | ⬜ | T1 | Résultat sous le bouton ; test par génération seulement si autorisé. |
-| M-14 | Import catalogue, recherche, sélection, pagination, ajout manuel | ✅ | ⬜ | ⬜ | T1 | |
+| M-14 | Import catalogue, recherche, sélection, pagination, ajout manuel | ✅ | ⬜ | ⬜ | T1 | Mise à jour depuis le catalogue (ajoute les modèles manquants désactivés, retire ceux du catalogue qui n'y sont plus, garde le reste et les modèles ajoutés à la main ; refusée si le catalogue est vide), alias affiché dans tous les sélecteurs, préréglages de réflexion connus, niveaux toujours triés du moins élevé au plus élevé (tests). |
 | M-15 | Sélecteur fournisseur puis modèle dans le chat | ✅ | 🟡 | ➖ | T1 | CLI : `/model [connexion/]modèle`. |
 | M-16 | Raccourcis fournisseur/modèle/mode/réflexion | ✅ | 🟡 | ➖ | T5 | Desktop : Ctrl+Maj+M (mode), Ctrl+Maj+R (réflexion), raccourcis personnalisés enregistrables (Réglages › Raccourcis). CLI : `/shortcut` et Alt+chiffre (les terminaux ne transmettent pas Ctrl+Maj). |
 | M-17 | Génération d'images (locale ou distante) | 🟡 | 🟡 | ⬜ | T8 | Distante : compatible OpenAI `/images/generations` et Gemini (réponse image), outil generate_image et atelier (test avec serveur simulé). Locale (diffusion) : non disponible (dépend des modèles locaux, T10). |

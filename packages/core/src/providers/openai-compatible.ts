@@ -53,14 +53,19 @@ class ToolCallAccumulator {
   }
 }
 
-/** Sérialisation des messages normalisés au format Chat Completions (outils compris). */
-function wireMessages(messages: ChatMessage[]): Record<string, unknown>[] {
+/**
+ * Sérialisation des messages normalisés au format Chat Completions (outils compris).
+ * `reasoning` : réflexion de chaque réponse renvoyée en `reasoning_content`. DeepSeek l'exige en mode
+ * réflexion dès que la requête a des outils (sinon erreur 400), pour toutes les réponses précédentes.
+ */
+function wireMessages(messages: ChatMessage[], reasoning = false): Record<string, unknown>[] {
   return messages.map((m) => {
     if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId, content: m.content };
+    const thought = reasoning && m.role === 'assistant' && m.reasoning ? { reasoning_content: m.reasoning } : {};
     if (m.role === 'assistant' && m.toolCalls?.length) {
-      return { role: 'assistant', content: typeof m.content === 'string' && m.content ? m.content : null, tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) };
+      return { role: 'assistant', content: typeof m.content === 'string' && m.content ? m.content : null, ...thought, tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) };
     }
-    return { role: m.role, content: m.content };
+    return { role: m.role, content: m.content, ...thought };
   });
 }
 
@@ -250,7 +255,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   async *stream(conn: ProviderConnection, request: ChatRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {
     const body: Record<string, unknown> = {
       model: request.model,
-      messages: wireMessages(request.messages),
+      messages: wireMessages(request.messages, this.kind === 'deepseek' && !!request.tools?.length),
       stream: true,
     };
     if (request.tools?.length) {

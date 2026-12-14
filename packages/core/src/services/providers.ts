@@ -17,6 +17,7 @@ import {
   type ProviderTestInput,
   type ReasoningLevel,
   KINDS_WITHOUT_BASE_URL,
+  sortLevels,
 } from '@monolith/contracts';
 import { bool, json, type Database } from '../storage/database.ts';
 import type { EventBus } from '../events.ts';
@@ -44,6 +45,7 @@ interface ModelRow {
   provider_id: number;
   model_id: string;
   label: string;
+  alias: string | null;
   enabled: number;
   context_window: number | null;
   max_output_tokens: number | null;
@@ -161,9 +163,9 @@ function cleanOptions(input: Partial<ProviderOptions> | undefined, base: Provide
 
 function cleanCapabilities(c: Partial<ModelCapabilities> | undefined): ModelCapabilities {
   return {
-    reasoningLevels: Array.isArray(c?.reasoningLevels) ? [...new Set(c.reasoningLevels.filter((l) => REASONING.includes(l)))] : [],
+    reasoningLevels: Array.isArray(c?.reasoningLevels) ? sortLevels(c.reasoningLevels.filter((l) => REASONING.includes(l))) : [],
     reasoningSource: c?.reasoningSource && SOURCES.includes(c.reasoningSource) ? c.reasoningSource : Array.isArray(c?.reasoningLevels) && c.reasoningLevels.length ? 'user' : 'unknown',
-    rejectedLevels: Array.isArray(c?.rejectedLevels) ? c.rejectedLevels.filter((l) => REASONING.includes(l)) : [],
+    rejectedLevels: Array.isArray(c?.rejectedLevels) ? sortLevels(c.rejectedLevels.filter((l) => REASONING.includes(l))) : [],
     vision: typeof c?.vision === 'boolean' ? c.vision : null,
     tools: typeof c?.tools === 'boolean' ? c.tools : null,
     ...(Number.isInteger(c?.maxImages) && c!.maxImages! >= 0 ? { maxImages: c!.maxImages! } : {}),
@@ -325,10 +327,11 @@ export class ProviderService {
         if (!modelId || seen.has(modelId)) return;
         seen.add(modelId);
         this.db.run(
-          'INSERT INTO provider_models (provider_id, model_id, label, enabled, context_window, max_output_tokens, source, capabilities_json, sort_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO provider_models (provider_id, model_id, label, alias, enabled, context_window, max_output_tokens, source, capabilities_json, sort_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           id,
           modelId,
           (m.label ?? '').trim().slice(0, 300) || modelId,
+          typeof m.alias === 'string' && m.alias.trim() ? m.alias.trim().slice(0, 80) : null,
           m.enabled === false ? 0 : 1,
           positiveOrNull(m.contextWindow),
           positiveOrNull(m.maxOutputTokens),
@@ -371,6 +374,29 @@ export class ProviderService {
     const { adapter, conn, provider } = await this.connection(id);
     const catalog = await adapter.listModels(conn, signal);
     return catalog.map((m) => ({ ...m, capabilities: withKnownLevels(provider.preset, m.id, m.capabilities) }));
+  }
+
+  /**
+   * Met la liste à jour depuis le catalogue du fournisseur : ajoute les modèles qui manquent (désactivés,
+   * à activer pour les proposer), retire ceux du catalogue qui n'y figurent plus. Les autres ne changent
+   * pas (choix, capacités, limites, alias), ni les modèles ajoutés à la main.
+   */
+  async syncModels(id: Id, signal: AbortSignal): Promise<{ provider: Provider; added: string[]; removed: string[] }> {
+    const provider = this.get(id);
+    const catalog = await this.fetchCatalog(id, signal);
+    // Catalogue vide (incident du fournisseur) : rien n'est retiré.
+    if (!catalog.length) throw new HarnessError('unavailable', 'Le fournisseur a renvoyé un catalogue vide : aucun modèle n’a été retiré.');
+    const offered = new Set(catalog.map((c) => c.id));
+    const known = new Set(provider.models.map((m) => m.id));
+    const gone = (m: ProviderModel) => m.source === 'catalog' && !offered.has(m.id);
+    const added = catalog.filter((c) => !known.has(c.id));
+    const removed = provider.models.filter(gone).map((m) => m.id);
+    if (!added.length && !removed.length) return { provider, added: [], removed: [] };
+    const models: ProviderModel[] = [
+      ...provider.models.filter((m) => !gone(m)),
+      ...added.map((c): ProviderModel => ({ id: c.id, label: c.label, alias: null, enabled: false, contextWindow: c.contextWindow, maxOutputTokens: c.maxOutputTokens, source: 'catalog', capabilities: c.capabilities })),
+    ];
+    return { provider: this.setModels(id, models), added: added.map((c) => c.id), removed };
   }
 
   /**
@@ -461,6 +487,7 @@ export class ProviderService {
       models: models.map((m) => ({
         id: m.model_id,
         label: m.label || m.model_id,
+        alias: m.alias || null,
         enabled: bool(m.enabled),
         contextWindow: m.context_window,
         maxOutputTokens: m.max_output_tokens,

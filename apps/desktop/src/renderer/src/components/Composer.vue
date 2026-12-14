@@ -18,7 +18,7 @@ import Button from 'primevue/button';
 import Popover from 'primevue/popover';
 import Menu from 'primevue/menu';
 import { useToast } from 'primevue/usetoast';
-import { ATTACHMENT_LIMITS, type AttachmentRef, type Conversation, type ContextUsage, type ConversationPatch, type ReasoningLevel, type CustomSkill, type SkillInfo } from '@monolith/contracts';
+import { ATTACHMENT_LIMITS, REASONING_ORDER, sortLevels, type AttachmentRef, type Conversation, type ContextUsage, type ConversationPatch, type ReasoningLevel, type CustomSkill, type SkillInfo } from '@monolith/contracts';
 import { api, errorCode, errorMessage, host } from '../api.ts';
 import { messagesOf, openConversation, store } from '../stores/app.ts';
 import { attachPaths, uploadFiles, formatSize } from '../lib/attachments.ts';
@@ -222,13 +222,13 @@ const MODE_COMMANDS = [
   { name: 'proposal', icon: 'pi-file-edit', mode: 'propose' },
   { name: 'execute', icon: 'pi-play', mode: 'execute' },
 ] as const;
-const EFFORTS: ReasoningLevel[] = ['auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORTS: ReasoningLevel[] = ['auto', ...REASONING_ORDER.filter((l) => l !== 'on')];
 /** Niveaux de réflexion proposés : ceux déclarés par le modèle quand ils sont connus, sinon tous. */
 const effortLevels = computed<ReasoningLevel[]>(() => {
   const provider = store.providers.find((p) => p.id === props.conversation.providerId);
   const caps = provider?.models.find((m) => m.id === props.conversation.model)?.capabilities;
   const known = (caps?.reasoningLevels ?? []).filter((l) => !caps?.rejectedLevels.includes(l));
-  return known.length ? ['auto', ...known.filter((l) => l !== 'auto')] : EFFORTS;
+  return known.length ? sortLevels(['auto', ...known]) : EFFORTS;
 });
 // Skills intégrés (Terminal, Navigateur, Web…) et personnalisés : /skill-<id> les impose dans la conversation.
 const customSkills = ref<CustomSkill[]>([]);

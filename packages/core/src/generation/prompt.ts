@@ -153,7 +153,7 @@ export function attachmentBlock(ref: AttachmentRef, content: string): string {
  *  - les pièces jointes texte sont insérées, les images envoyées seulement si le modèle les accepte.
  */
 export function buildHistory(messages: Message[], options?: HistoryOptions): HistoryResult {
-  type Out = { role: 'user' | 'assistant' | 'tool'; parts: ContentPart[]; toolCalls?: ToolCallRequest[]; toolCallId?: string; toolImagesFor?: string[] };
+  type Out = { role: 'user' | 'assistant' | 'tool'; parts: ContentPart[]; toolCalls?: ToolCallRequest[]; toolCallId?: string; toolImagesFor?: string[]; reasoning?: string };
   const out: Out[] = [];
   let droppedImages = 0;
   // Images envoyées, dans l'ordre : de quoi retirer les plus anciennes au-delà de la limite.
@@ -197,13 +197,14 @@ export function buildHistory(messages: Message[], options?: HistoryOptions): His
       pushText('user', parts);
       continue;
     }
-    // Assistant : texte et groupes d'appels d'outils dans l'ordre d'arrivée.
+    // Assistant : réflexion, texte et groupes d'appels d'outils dans l'ordre d'arrivée.
     let text = '';
+    let reasoning = '';
     let group: ToolCallRecord[] = [];
     let lastCalls: Out | null = null;
     const flushGroup = () => {
       if (group.length === 0) return;
-      lastCalls = { role: 'assistant', parts: text.trim() ? [{ type: 'text', text }] : [], toolCalls: group.map((c) => ({ id: c.id, name: c.name, arguments: c.arguments || '{}', ...(c.meta ? { meta: c.meta } : {}) })) };
+      lastCalls = { role: 'assistant', parts: text.trim() ? [{ type: 'text', text }] : [], toolCalls: group.map((c) => ({ id: c.id, name: c.name, arguments: c.arguments || '{}', ...(c.meta ? { meta: c.meta } : {}) })), ...(reasoning ? { reasoning } : {}) };
       out.push(lastCalls);
       for (const c of group) out.push({ role: 'tool', toolCallId: c.id, parts: [{ type: 'text', text: toolResultText(c) }] });
       // Images produites par un outil (captures) : jointes dans un message utilisateur, si le modèle a la vision.
@@ -224,6 +225,7 @@ export function buildHistory(messages: Message[], options?: HistoryOptions): His
         if (toolImagesFor.length) out.push({ role: 'user', parts, toolImagesFor });
       }
       text = '';
+      reasoning = '';
       group = [];
     };
     for (const p of m.parts) {
@@ -240,22 +242,32 @@ export function buildHistory(messages: Message[], options?: HistoryOptions): His
       else if (p.type === 'text') {
         if (group.length) flushGroup();
         text += p.text;
+      } else if (p.type === 'reasoning') {
+        // Réflexion d'un nouveau tour : les appels du tour précédent sont complets.
+        if (group.length) flushGroup();
+        reasoning += p.text;
       }
     }
     flushGroup();
     const calls = lastCalls as Out | null;
     // Réponse en cours : le texte final suit les appels du même tour (les outils viennent d'être exécutés).
-    if (text.trim() && m.status === 'streaming' && calls) calls.parts.push({ type: 'text', text: calls.parts.length ? `\n\n${text}` : text });
-    else if (text.trim()) pushText('assistant', [{ type: 'text', text }]);
+    if (text.trim() && m.status === 'streaming' && calls) {
+      calls.parts.push({ type: 'text', text: calls.parts.length ? `\n\n${text}` : text });
+      if (reasoning) calls.reasoning = `${calls.reasoning ?? ''}${reasoning}`;
+    } else if (text.trim()) {
+      pushText('assistant', [{ type: 'text', text }]);
+      const last = out.at(-1)!;
+      if (reasoning) last.reasoning = `${last.reasoning ?? ''}${reasoning}`;
+    }
   }
   const limitedImages = limitImages(out, slots, options?.imageLimit ?? null);
   return {
     droppedImages,
     limitedImages,
-    messages: out.map(({ role, parts, toolCalls, toolCallId, toolImagesFor }): ChatMessage => {
+    messages: out.map(({ role, parts, toolCalls, toolCallId, toolImagesFor, reasoning }): ChatMessage => {
       // Contenu simple (chaîne) lorsqu'il n'y a pas d'image : compatibilité maximale.
       const content = parts.every((p) => p.type === 'text') ? parts.map((p) => (p as { text: string }).text).join('') : parts;
-      return { role, content, ...(toolCalls ? { toolCalls } : {}), ...(toolCallId ? { toolCallId } : {}), ...(toolImagesFor ? { toolImagesFor } : {}) };
+      return { role, content, ...(toolCalls ? { toolCalls } : {}), ...(toolCallId ? { toolCallId } : {}), ...(toolImagesFor ? { toolImagesFor } : {}), ...(reasoning ? { reasoning } : {}) };
     }),
   };
 }

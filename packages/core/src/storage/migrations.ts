@@ -477,6 +477,14 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE conversations ADD COLUMN canvas INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    version: 14,
+    name: 'model-alias',
+    sql: /* sql */ `
+      -- Nom affiché choisi par l'utilisateur (sélecteurs), distinct du libellé du catalogue.
+      ALTER TABLE provider_models ADD COLUMN alias TEXT;
+    `,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

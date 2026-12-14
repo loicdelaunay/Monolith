@@ -10,7 +10,7 @@ import ConfirmDialog from 'primevue/confirmdialog';
 import ProgressSpinner from 'primevue/progressspinner';
 import Button from 'primevue/button';
 import { useToast } from 'primevue/usetoast';
-import { comboFromEvent, nextMode, nextReasoning, resolveLocale, shortcutPatch, type Settings } from '@monolith/contracts';
+import { comboFromEvent, nextMode, nextReasoning, resolveLocale, shortcutPatch, sortLevels, type Settings } from '@monolith/contracts';
 import { api, host, errorMessage } from './api.ts';
 import { activeConversation, initStore, store } from './stores/app.ts';
 import { applyAppearance } from './theme/themes.ts';
@@ -131,7 +131,7 @@ function onKey(e: KeyboardEvent) {
   if (s.shortcuts.builtin && combo === 'Ctrl+Shift+R') {
     const p = store.providers.find((x) => x.id === (c.providerId ?? s.chat.defaultProviderId));
     const m = p?.models.find((x) => x.id === (c.providerId !== null ? c.model : s.chat.defaultModel));
-    const levels = m ? m.capabilities.reasoningLevels.filter((l) => !m.capabilities.rejectedLevels.includes(l)) : [];
+    const levels = m ? sortLevels(m.capabilities.reasoningLevels.filter((l) => !m.capabilities.rejectedLevels.includes(l))) : [];
     const level = nextReasoning(c.reasoningLevel, levels);
     apply({ reasoningLevel: level }, t(`reasoningLevels.${level}`));
     return;

@@ -18,7 +18,7 @@ import Message from 'primevue/message';
 import MultiSelect from 'primevue/multiselect';
 import Select from 'primevue/select';
 import { useToast } from 'primevue/usetoast';
-import type { CatalogModel, ConnectionTestResult, Provider, ProviderModel, ReasoningLevel, Settings } from '@monolith/contracts';
+import { modelName, REASONING_ORDER, REASONING_PRESETS, sortLevels, type CatalogModel, type ConnectionTestResult, type Provider, type ProviderModel, type ReasoningLevel, type Settings } from '@monolith/contracts';
 import { api, errorMessage, host } from '../../api.ts';
 import { store } from '../../stores/app.ts';
 import ProviderLogo from '../ProviderLogo.vue';
@@ -46,7 +46,7 @@ function snapshot(p: Provider) {
     acpArgs: p.options.acp.args.join('\n'),
     acpEnv: Object.entries(p.options.acp.env).map(([k, v]) => `${k}=${v}`).join('\n'),
     composite: JSON.parse(JSON.stringify(p.options.composite)) as Provider['options']['composite'],
-    models: p.models.map((m) => ({ ...m, capabilities: { ...m.capabilities } })),
+    models: p.models.map((m): ProviderModel => ({ ...m, alias: m.alias ?? null, capabilities: { ...m.capabilities } })),
   };
 }
 const form = reactive(snapshot(props.provider));
@@ -87,7 +87,7 @@ function kindOptions() {
 }
 // Modèle composé : connexions et modèles disponibles (hors modèles composés).
 const refProviders = computed(() => store.providers.filter((p) => p.kind !== 'composite').map((p) => ({ label: p.name, value: p.id })));
-const refModels = (providerId: number | null | undefined) => (store.providers.find((p) => p.id === providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: m.label, value: m.id }));
+const refModels = (providerId: number | null | undefined) => (store.providers.find((p) => p.id === providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id }));
 function setOrchestrator(providerId: number | null) {
   form.composite.orchestrator = providerId === null ? null : { providerId, model: refModels(providerId)[0]?.value ?? '' };
 }
@@ -249,7 +249,7 @@ async function fetchCatalog() {
         };
         existing.source = 'catalog';
       } else {
-        form.models.push({ id: c.id, label: c.label, enabled: false, contextWindow: c.contextWindow, maxOutputTokens: c.maxOutputTokens, source: 'catalog', capabilities: { ...c.capabilities } });
+        form.models.push({ id: c.id, label: c.label, alias: null, enabled: false, contextWindow: c.contextWindow, maxOutputTokens: c.maxOutputTokens, source: 'catalog', capabilities: { ...c.capabilities } });
       }
     }
   } catch (e) {
@@ -261,9 +261,9 @@ async function fetchCatalog() {
 
 const filteredModels = computed(() => {
   const q = modelQuery.value.trim().toLowerCase();
-  return form.models.filter((m) => !q || m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q));
+  return form.models.filter((m) => !q || m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q) || !!m.alias?.toLowerCase().includes(q));
 });
-const pageModels = computed(() => filteredModels.value.slice(first.value, first.value + PAGE));
+const pageModels = computed(() => orderedModels.value.slice(first.value, first.value + PAGE));
 watch(modelQuery, () => (first.value = 0));
 const enabledCount = computed(() => form.models.filter((m) => m.enabled).length);
 
@@ -273,20 +273,27 @@ function setAll(value: boolean) {
 function addManual() {
   const id = manualId.value.trim();
   if (!id || form.models.some((m) => m.id === id)) return;
-  form.models.unshift({ id, label: id, enabled: true, contextWindow: null, maxOutputTokens: null, source: 'manual', capabilities: { reasoningLevels: [], reasoningSource: 'unknown', rejectedLevels: [], vision: null, tools: null } });
+  form.models.unshift({ id, label: id, alias: null, enabled: true, contextWindow: null, maxOutputTokens: null, source: 'manual', capabilities: { reasoningLevels: [], reasoningSource: 'unknown', rejectedLevels: [], vision: null, tools: null } });
   manualId.value = '';
 }
 // Édition des capacités d'un modèle (niveaux de réflexion déclarés, vision, limites).
 const expandedModel = ref<string | null>(null);
-const LEVELS: ReasoningLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on'];
-const levelOptions = computed(() => LEVELS.map((l) => ({ label: t(`reasoningLevels.${l}`), value: l })));
+const levelOptions = computed(() => REASONING_ORDER.map((l) => ({ label: t(`reasoningLevels.${l}`), value: l })));
+/** Préréglages de réflexion connus : remplissent les niveaux du modèle. */
+const presetOptions = computed(() => REASONING_PRESETS.map((p) => ({ label: `${p.name} — ${p.levels.map((l) => t(`reasoningLevels.${l}`)).join(', ')}`, value: p.id })));
+function applyPreset(m: ProviderModel, id: string | null) {
+  const preset = REASONING_PRESETS.find((p) => p.id === id);
+  if (preset) setLevels(m, preset.levels);
+}
+/** Préréglage correspondant exactement aux niveaux déclarés (affiché dans la liste), sinon aucun. */
+const presetOf = (m: ProviderModel) => REASONING_PRESETS.find((p) => p.levels.join() === m.capabilities.reasoningLevels.join())?.id ?? null;
 const visionOptions = computed(() => [
   { label: t('settings.providers.visionUnknown'), value: null },
   { label: t('settings.providers.visionYes'), value: true },
   { label: t('settings.providers.visionNo'), value: false },
 ]);
 function setLevels(m: ProviderModel, levels: ReasoningLevel[]) {
-  m.capabilities.reasoningLevels = levels;
+  m.capabilities.reasoningLevels = sortLevels(levels);
   m.capabilities.reasoningSource = levels.length ? 'user' : 'unknown';
 }
 const refreshing = ref(false);
@@ -303,6 +310,29 @@ async function refreshCapabilities() {
     refreshing.value = false;
   }
 }
+
+// Mise à jour depuis le catalogue : ajoute ce qui manque, retire ce qui n'existe plus, ne touche pas au reste.
+const syncing = ref(false);
+/** Modèles ajoutés par la dernière mise à jour : signalés dans la liste. */
+const justAdded = ref(new Set<string>());
+async function syncModels() {
+  syncing.value = true;
+  try {
+    const r = await api.call('providers.syncModels', { id: props.provider.id });
+    Object.assign(form, snapshot(r.provider));
+    saved = JSON.stringify(form);
+    justAdded.value = new Set(r.added);
+    if (r.added.length) modelQuery.value = '';
+    const detail = [r.added.length ? t('settings.providers.syncAdded', { count: r.added.length, list: r.added.slice(0, 6).join(', ') + (r.added.length > 6 ? '…' : '') }) : '', r.removed.length ? t('settings.providers.syncRemoved', { count: r.removed.length, list: r.removed.slice(0, 6).join(', ') + (r.removed.length > 6 ? '…' : '') }) : ''].filter(Boolean).join('\n');
+    toast.add({ severity: 'success', summary: r.added.length || r.removed.length ? t('settings.providers.syncDone') : t('settings.providers.syncNothing'), detail: detail || undefined, life: r.added.length || r.removed.length ? 7000 : 3000 });
+  } catch (e) {
+    toast.add({ severity: 'error', summary: t('settings.providers.syncModels'), detail: errorMessage(e), life: 7000 });
+  } finally {
+    syncing.value = false;
+  }
+}
+/** Modèles ajoutés en tête de liste tant qu'ils sont signalés comme nouveaux. */
+const orderedModels = computed(() => (justAdded.value.size ? [...filteredModels.value].sort((a, b) => Number(justAdded.value.has(b.id)) - Number(justAdded.value.has(a.id))) : filteredModels.value));
 
 function removeModel(m: ProviderModel) {
   form.models.splice(form.models.indexOf(m), 1);
@@ -462,6 +492,9 @@ function removeModel(m: ProviderModel) {
         <TabPanel value="models">
           <div class="mh-row wrap tools">
             <Button :label="t('settings.providers.fetchCatalog')" icon="pi pi-download" size="small" :loading="fetching" @click="fetchCatalog" />
+            <span v-tooltip.top="dirty ? t('settings.providers.saveFirst') : t('settings.providers.syncModelsHint')">
+              <Button :label="t('settings.providers.syncModels')" icon="pi pi-sync" size="small" severity="secondary" outlined :loading="syncing" :disabled="dirty" @click="syncModels" />
+            </span>
             <span v-tooltip.top="dirty ? t('settings.providers.saveFirst') : t('settings.providers.refreshCapabilitiesHint')">
               <Button :label="t('settings.providers.refreshCapabilities')" icon="pi pi-refresh" size="small" severity="secondary" outlined :loading="refreshing" :disabled="dirty || form.models.length === 0" @click="refreshCapabilities" />
             </span>
@@ -483,7 +516,11 @@ function removeModel(m: ProviderModel) {
             <li v-for="m in pageModels" :key="m.id" class="model-item">
               <div class="model-row">
                 <Checkbox v-model="m.enabled" binary :input-id="`m-${provider.id}-${m.id}`" />
-                <label :for="`m-${provider.id}-${m.id}`" class="model-id">{{ m.id }}</label>
+                <label :for="`m-${provider.id}-${m.id}`" class="model-id">
+                  <template v-if="m.alias?.trim()"><strong>{{ m.alias }}</strong> <span class="mh-hint">{{ m.id }}</span></template>
+                  <template v-else>{{ m.id }}</template>
+                </label>
+                <span v-if="justAdded.has(m.id)" class="new">{{ t('settings.providers.syncNew') }}</span>
                 <span v-if="m.contextWindow" class="mh-hint">{{ t('settings.providers.contextWindow') }} {{ formatTokens(m.contextWindow) }}</span>
                 <span v-if="m.capabilities.reasoningLevels.length" class="mh-hint" :title="t(`settings.providers.reasoningSources.${m.capabilities.reasoningSource}`)"><i class="pi pi-sparkles" /> {{ m.capabilities.reasoningLevels.length }}</span>
                 <span v-if="m.capabilities.rejectedLevels.length" class="rejected" :title="t('settings.providers.rejectedHint')"><i class="pi pi-ban" /> {{ m.capabilities.rejectedLevels.length }}</span>
@@ -493,6 +530,11 @@ function removeModel(m: ProviderModel) {
                 <button v-if="m.source === 'manual'" type="button" class="mh-icon-btn" :aria-label="t('common.remove')" @click="removeModel(m)"><i class="pi pi-times" /></button>
               </div>
               <div v-if="expandedModel === m.id" class="caps">
+                <div class="mh-field wide">
+                  <label :for="`al-${m.id}`">{{ t('settings.providers.alias') }}</label>
+                  <InputText :id="`al-${m.id}`" v-model="m.alias" :placeholder="m.label" maxlength="80" />
+                  <p class="mh-hint">{{ t('settings.providers.aliasHint') }}</p>
+                </div>
                 <div class="mh-field">
                   <label :for="`cw-${m.id}`">{{ t('settings.providers.contextWindow') }}</label>
                   <InputNumber :input-id="`cw-${m.id}`" v-model="m.contextWindow" :min="256" :max="20000000" :placeholder="t('settings.providers.unknown')" />
@@ -509,6 +551,11 @@ function removeModel(m: ProviderModel) {
                   <label :for="`mi-${m.id}`">{{ t('settings.providers.maxImages') }}</label>
                   <InputNumber :input-id="`mi-${m.id}`" v-model="m.capabilities.maxImages" :min="0" :max="200" :placeholder="t('settings.providers.maxImagesDefault')" :disabled="m.capabilities.vision === false" />
                   <p class="mh-hint">{{ t('settings.providers.maxImagesHint') }}</p>
+                </div>
+                <div class="mh-field wide">
+                  <label :for="`rp-${m.id}`">{{ t('settings.providers.reasoningPreset') }}</label>
+                  <Select :input-id="`rp-${m.id}`" :model-value="presetOf(m)" :options="presetOptions" option-label="label" option-value="value" :placeholder="t('settings.providers.reasoningPresetPlaceholder')" show-clear filter @update:model-value="(v: string | null) => applyPreset(m, v)" />
+                  <p class="mh-hint">{{ t('settings.providers.reasoningPresetHint') }}</p>
                 </div>
                 <div class="mh-field wide">
                   <label :for="`rl-${m.id}`">{{ t('settings.providers.reasoningLevels') }}</label>
@@ -696,6 +743,18 @@ function removeModel(m: ProviderModel) {
   font-family: var(--mh-font-mono);
   font-size: 12.5px;
   overflow-wrap: anywhere;
+}
+.model-id strong {
+  font-family: var(--mh-font-ui);
+  font-weight: 600;
+}
+.new {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mh-success) 16%, transparent);
+  color: var(--mh-success);
+  font-size: 11px;
+  font-weight: 600;
 }
 .src {
   font-size: 11px;

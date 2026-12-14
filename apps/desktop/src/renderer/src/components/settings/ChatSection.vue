@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Select from 'primevue/select';
@@ -20,7 +21,7 @@ const modeOptions = computed(() => (['chat', 'plan', 'propose', 'execute'] as co
 const providerOptions = computed(() => store.providers.map((p) => ({ label: p.name, value: p.id })));
 const namingModelOptions = computed(() => {
   const p = store.providers.find((x) => x.id === props.draft.chat.namingProviderId);
-  return (p?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: m.label, value: m.id }));
+  return (p?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id }));
 });
 function setNamingProvider(id: number | null) {
   props.draft.chat.namingProviderId = id;
@@ -29,7 +30,7 @@ function setNamingProvider(id: number | null) {
 }
 const modelOptions = computed(() => {
   const p = store.providers.find((x) => x.id === props.draft.chat.defaultProviderId);
-  return (p?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: m.label, value: m.id }));
+  return (p?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id }));
 });
 function setProvider(id: number | null) {
   props.draft.chat.defaultProviderId = id;

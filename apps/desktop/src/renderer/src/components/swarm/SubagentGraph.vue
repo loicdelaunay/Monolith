@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Conversation, Id, Message, SubagentItem, ToolCallRecord } from '@monolith/contracts';
@@ -105,7 +106,8 @@ function modelOf(c: Conversation): { preset: string | null; label: string; provi
   const providerId = snap?.providerId ?? c.providerId ?? store.settings?.chat.defaultProviderId ?? null;
   const modelId = snap?.model ?? (c.providerId !== null ? c.model : (store.settings?.chat.defaultModel ?? null));
   const p = providerById(providerId);
-  return { preset: p?.preset ?? null, label: p?.models.find((m) => m.id === modelId)?.label ?? modelId ?? t('swarm.modelUnknown'), provider: p?.name ?? snap?.providerName ?? '' };
+  const known = p?.models.find((m) => m.id === modelId);
+  return { preset: p?.preset ?? null, label: (known ? modelName(known) : modelId) ?? t('swarm.modelUnknown'), provider: p?.name ?? snap?.providerName ?? '' };
 }
 
 /** Ce que fait le nœud en ce moment (ou son dernier état). */

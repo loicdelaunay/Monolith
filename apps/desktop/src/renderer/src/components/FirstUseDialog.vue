@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Dialog from 'primevue/dialog';
@@ -29,7 +30,7 @@ watch(visible, (v) => {
 });
 // Validateur : modèle de chat d'une connexion (pas d'agent externe) ; RAG : connexion compatible OpenAI (/embeddings).
 const providers = computed(() => store.providers.filter((p) => p.enabled && (kind.value === 'validator' ? p.kind !== 'acp' : p.kind === 'openai-compatible')).map((p) => ({ label: p.name, value: p.id })));
-const models = computed(() => (store.providers.find((p) => p.id === providerId.value)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: m.label, value: m.id })));
+const models = computed(() => (store.providers.find((p) => p.id === providerId.value)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id })));
 watch(providerId, () => (model.value = kind.value === 'validator' ? (models.value[0]?.value ?? '') : ''));
 const canUseModel = computed(() => providerId.value !== null && model.value.trim().length > 0);
 

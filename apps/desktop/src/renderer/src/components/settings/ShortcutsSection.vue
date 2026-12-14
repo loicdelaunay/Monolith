@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
 import ToggleSwitch from 'primevue/toggleswitch';
-import { comboFromEvent, RESERVED_COMBOS, validCombo, type ReasoningLevel, type Settings, type ShortcutItem } from '@monolith/contracts';
+import { comboFromEvent, REASONING_ORDER, RESERVED_COMBOS, validCombo, type ReasoningLevel, type Settings, type ShortcutItem } from '@monolith/contracts';
 import { store } from '../../stores/app.ts';
 
 const props = defineProps<{ draft: Settings }>();
@@ -43,7 +44,7 @@ function record(item: ShortcutItem, e: KeyboardEvent) {
 }
 
 const providerOptions = computed(() => [{ label: t('settings.shortcutsSettings.unchanged'), value: null }, ...store.providers.map((p) => ({ label: p.name, value: p.id }))]);
-const modelOptions = (item: ShortcutItem) => (store.providers.find((p) => p.id === item.providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: m.label, value: m.id }));
+const modelOptions = (item: ShortcutItem) => (store.providers.find((p) => p.id === item.providerId)?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id }));
 function setProvider(item: ShortcutItem, id: number | null) {
   item.providerId = id;
   item.model = store.providers.find((p) => p.id === id)?.models.find((m) => m.enabled)?.id ?? null;
@@ -60,7 +61,7 @@ function setMode(i: ShortcutItem, v: string | null) {
   i.mode = v === null ? null : v === 'chat' ? 'chat' : 'agent';
   i.agentMode = v === 'plan' || v === 'propose' || v === 'execute' ? v : null;
 }
-const LEVELS: ReasoningLevel[] = ['auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on'];
+const LEVELS: ReasoningLevel[] = ['auto', ...REASONING_ORDER];
 const reasoningOptions = computed(() => [{ label: t('settings.shortcutsSettings.unchanged'), value: null }, ...LEVELS.map((l) => ({ label: t(`reasoningLevels.${l}`), value: l }))]);
 </script>
 

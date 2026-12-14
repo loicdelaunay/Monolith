@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Button from 'primevue/button';
@@ -65,7 +66,7 @@ async function saveImage(ref: AttachmentRef) {
 
 // ---------- Benchmark ----------
 const bench = reactive({ targets: [] as string[], cases: '', repeat: 1, maxTokens: 512 as number | null, state: null as BenchmarkState | null });
-const targetOptions = computed(() => store.providers.filter((p) => p.enabled).flatMap((p) => p.models.filter((m) => m.enabled).map((m) => ({ label: `${p.name} · ${m.label}`, value: `${p.id}|${m.id}` }))));
+const targetOptions = computed(() => store.providers.filter((p) => p.enabled).flatMap((p) => p.models.filter((m) => m.enabled).map((m) => ({ label: `${p.name} · ${modelName(m)}`, value: `${p.id}|${m.id}` }))));
 let offBench: (() => void) | null = null;
 onMounted(async () => {
   bench.state = await api.call('benchmark.state').catch(() => null);
