@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.43 — 2026-12-14
 
 - **Sous-agents en direct, en graphe** : une puce « Voir » sur la ligne « x sous-agents » de la barre latérale ouvre une vue plein écran, mise à jour en temps réel.
   - L'orchestrateur est au centre, ses sous-agents autour, et leurs propres sous-agents plus loin. Chaque agent a une petite illustration selon son rôle (explorateur, implémenteur, relecteur, testeur, rédacteur, général).
