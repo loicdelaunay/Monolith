@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.44 — 2026-12-14
 
 - **Moteur arrêté, application bloquée** : une erreur non rattrapée dans le moteur (promesse rejetée sans gestionnaire, exception dans un rappel) l'arrêtait. Il était relancé au plus 3 fois par minute ; au-delà, plus rien ne répondait et rien ne le disait : les conversations ne s'ouvraient plus.
   - Ces erreurs sont maintenant journalisées et signalées, sans arrêter le moteur.
