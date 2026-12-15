@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MessagePart } from '@monolith/contracts';
@@ -67,7 +67,9 @@ describe('lire les images et vidéos', () => {
     const call = tools(msg.parts)[0]!;
     expect(call).toMatchObject({ name: 'view_image', status: 'done', display: { kind: 'image' } });
     expect(call.result).toContain('Image « capture.png » : 2400 × 1500 px. Vue jointe : zone x=10, y=20, 200 × 100 px, agrandie ×4 → 800 × 600 px ; grille tous les 500 px');
-    expect(rendered).toEqual([{ path: join(folder, 'capture.png'), kind: 'image', region: { x: 10, y: 20, width: 200, height: 100 }, zoom: 4, grid: true, pixelated: false }]);
+    expect(rendered).toEqual([{ path: expect.any(String), kind: 'image', region: { x: 10, y: 20, width: 200, height: 100 }, zoom: 4, grid: true, pixelated: false }]);
+    // Chemin résolu dans la portée : même fichier (Windows : nom long, pas le nom court 8.3 du dossier temporaire).
+    expect(realpathSync.native(String(rendered[0]!.path))).toBe(realpathSync.native(join(folder, 'capture.png')));
     // Plan : lecture seule, l'outil est proposé ; l'image produite part avec la requête suivante.
     expect(bodies[0]!.tools!.map((t) => t.function.name)).toEqual(expect.arrayContaining(['view_image', 'view_video']));
     expect(JSON.stringify(bodies[1]!.messages)).toContain('data:image/png;base64,');
