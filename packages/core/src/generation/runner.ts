@@ -310,7 +310,9 @@ export class GenerationRunner {
       // Délégation : désactivée par réglage ou au-delà de la profondeur maximale.
       .filter((t) => t.name !== 'delegate_tasks' || ((s.subagents.mode !== 'off' || conversation.orchestration) && conversation.depth < s.subagents.maxDepth))
       // Sans moteur de recherche : client HTTP intégré seulement (comme la v1).
-      .filter((t) => t.name !== 'web_search' || s.web.searchProvider !== 'none');
+      .filter((t) => t.name !== 'web_search' || s.web.searchProvider !== 'none')
+      // Lecture des images et vidéos : inutile à un modèle déclaré sans vision (l'image ne lui serait pas transmise).
+      .filter((t) => t.family !== 'media' || caps?.vision !== false);
     const instructionFiles = conversation.mode === 'agent' && s.agent.readInstructionFiles ? this.deps.resources.instructionFiles(scope.roots) : [];
     const snapshot: GenerationSnapshot = {
       providerId: provider.id,

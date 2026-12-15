@@ -2,6 +2,13 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Skill « Lire les images et vidéos »** (activé par défaut, mode Agent, interface de bureau) : les modèles avec vision regardent directement un fichier image ou vidéo des ressources, ou une image de la conversation, sans ouvrir un navigateur pour faire une capture.
+  - `view_image` : PNG, JPEG, GIF, WebP, AVIF, BMP, ICO et SVG (rendu net en 1024 px). Une grille graduée en pixels de l'image d'origine permet de repérer une zone, puis `region` et `zoom` (jusqu'à ×16) l'affichent agrandie, avec ou sans lissage (`pixelated`, pour le pixel art ou un détail d'interface). Une zone sans zoom est agrandie jusqu'à 1024 px pour rester lisible sans multiplier les jetons d'image ; une image entière est réduite à 1568 px au plus. `attachment` : 1 pour l'image la plus récente de la conversation (pièce jointe ou capture), 2 pour la précédente…
+  - `view_video` : MP4 (H.264), WebM, MOV et Ogg. Planche de 2 à 25 images régulièrement espacées, numérotées et horodatées (9 par défaut, entre `start` et `end`), ou image à un instant précis (`time`), avec zone, zoom et grille. Image seulement, sans le son.
+  - Le décodage se fait dans une fenêtre cachée de l'application, sans réseau ni accès au reste de l'interface. Les formats que Chromium ne lit pas (HEIC, TIFF, RAW, PSD, AVI…) sont refusés avec un message qui propose de convertir le fichier. L'outil n'est pas proposé aux modèles déclarés sans vision.
+
 ## 3.0.0-alpha.45 — 2026-12-14
 
 - **Mettre à jour les modèles** : nouveau bouton à côté d'« Importer le catalogue » (Réglages › Fournisseurs › Modèles).

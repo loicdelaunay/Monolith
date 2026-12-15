@@ -9,12 +9,17 @@ import { EngineHost } from './engine-host.ts';
 import { BrowserManager } from './browser.ts';
 import { installUpdate, runPendingUpdate } from './updater.ts';
 import { WIDGET_SCHEME, widgetResponse } from './widget-frame.ts';
+import { MEDIA_SCHEME, MediaRenderer, type MediaRenderParams } from './media.ts';
 import type { RendererInfo } from '../shared/bridge.ts';
 
 const TITLE_BAR_HEIGHT = 40;
 const isDev = !app.isPackaged;
 
-protocol.registerSchemesAsPrivileged([{ scheme: WIDGET_SCHEME, privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: WIDGET_SCHEME, privileges: { standard: true, secure: true } },
+  // Rendu des images et vidéos pour les modèles : lecture en flux et par plages (vidéos).
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+]);
 
 /** Dossier de l'exécutable pour le mode portable ; null pour une installation (NSIS) ou en développement. */
 function portableExeDir(): string | null {
@@ -51,7 +56,9 @@ const browser = new BrowserManager(
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('browser:state', { tabs, activeId, notice: notice ?? null });
   },
 );
-engine.hostHandler = (method, params) => (method === 'app.installUpdate' ? installUpdate(params, portableExeDir(), () => app.quit()) : browser.hostRequest(method, params));
+const media = new MediaRenderer();
+engine.hostHandler = (method, params) =>
+  method === 'app.installUpdate' ? installUpdate(params, portableExeDir(), () => app.quit()) : method === 'media.render' ? media.render(params as unknown as MediaRenderParams) : browser.hostRequest(method, params);
 
 interface WindowState {
   width: number;
@@ -428,12 +435,16 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     mainWindow = createWindow();
     mainWindow.on('closed', () => {
       mainWindow = null;
-      // Les fenêtres d'outils se ferment avec la fenêtre principale.
+      // Les fenêtres d'outils se ferment avec la fenêtre principale, et la fenêtre cachée de rendu des médias.
       for (const w of toolWindows.values()) if (!w.isDestroyed()) w.close();
+      media.dispose();
     });
   });
 
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => engine.stop());
+  app.on('before-quit', () => {
+    media.dispose();
+    engine.stop();
+  });
   app.on('will-quit', () => runPendingUpdate(portableExeDir()));
 }

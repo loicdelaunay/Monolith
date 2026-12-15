@@ -341,6 +341,7 @@ export const DEFAULT_SETTINGS: Settings = {
       git: true,
       browser: true,
       screenshots: false,
+      media: true,
       keyboard: false,
       mouse: false,
       memory: true,

@@ -39,6 +39,7 @@ import type { ActionProposal, ConversationAttention, GitStatusInfo, Message, Mes
 import { GIT_TOOLS, gitFileVersions, gitStatus, hasGit, repoRoot, runGit } from './tools/git.ts';
 import { browserTools, type HostBridge } from './tools/browser.ts';
 import { desktopTools } from './desktop/input.ts';
+import { mediaTools } from './tools/media.ts';
 import { UiaDriver, type DesktopDriver } from './desktop/uia-host.ts';
 import { UpdateService } from './services/updates.ts';
 import { LocalAiService, type LocalAiOptions } from './local/ai-runtime.ts';
@@ -245,6 +246,11 @@ export class Harness {
       delegateTool(() => this.subagents, () => this.settings.get().subagents.presets),
       ...studioTools(() => this.studio, () => this.assets, () => this.attachments),
       ...desktopTools(() => this.desktopDriver()),
+      ...mediaTools(
+        () => this.hostBridge,
+        (_ctx, name, data) => this.attachments.storeImage(name, data).id,
+        (ctx, index) => this.conversationImage(ctx.conversationId, index),
+      ),
     ]);
     this.desktop = options.desktopDriver;
     this.webHttp = new WebHttpClient(join(this.layout.workspace, 'web'));
@@ -265,7 +271,8 @@ export class Harness {
     });
     // Outils du navigateur et des captures : seulement si l'hôte les fournit réellement.
     // Navigateur intégré et bureau : interface de bureau requise ; Chrome du poste (chrome__*) : non.
-    this.tools.hostFilter = (t) => !(t.family === 'browser' || t.family === 'desktop') || t.name.startsWith('chrome__') || this.hostBridge !== null;
+    // Lecture des images et vidéos : rendu par l'interface de bureau.
+    this.tools.hostFilter = (t) => !(t.family === 'browser' || t.family === 'desktop' || t.family === 'media') || t.name.startsWith('chrome__') || this.hostBridge !== null;
     this.terminals = new TerminalManager(this.events);
     this.questions = new QuestionBroker(this.events);
     this.loopGate = new LoopGate(this.events);
@@ -435,6 +442,24 @@ export class Harness {
   }
 
   /** Dernier modèle utilisé, s'il est toujours proposé (connexion active, modèle activé). */
+  /** Images de la conversation (pièces jointes et captures d'outils), n° 1 = la plus récente. */
+  private conversationImage(conversationId: Id, index: number): { path: string; name: string } | null {
+    const ids: Id[] = [];
+    for (const m of this.messages.list(conversationId)) {
+      for (const p of m.parts) {
+        if (p.type === 'attachment' && p.attachment.kind === 'image') ids.push(p.attachment.id);
+        else if (p.type === 'tool' && p.call.display?.kind === 'image') ids.push(p.call.display.attachmentId);
+      }
+    }
+    const id = ids.reverse()[index - 1];
+    if (id === undefined) return null;
+    try {
+      return { path: this.attachments.agentPath(id), name: this.attachments.get(id).name };
+    } catch {
+      return null;
+    }
+  }
+
   private usableLastModel(): ReturnType<ConversationService['lastModel']> {
     const last = this.conversations.lastModel();
     if (!last) return null;
