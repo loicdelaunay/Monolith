@@ -123,6 +123,9 @@ describe('serveur Monolith', () => {
   it('initialise le premier administrateur depuis ce poste, puis refuse une seconde initialisation', async () => {
     const info = await call<{ setupRequired: boolean; version: string }>('GET', '/api/server/info');
     expect(info.body).toMatchObject({ setupRequired: true, version: APP_VERSION });
+    // Requête relayée par un proxy local : le code d'initialisation est exigé.
+    const proxied = await fetch(`${base}/api/setup`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.7' }, body: JSON.stringify({ email: 'pirate@x.fr', password: 'motdepasse1' }) });
+    expect(proxied.status).toBe(403);
     const setup = await call<{ user: { role: string } }>('POST', '/api/setup', { body: { email: 'Admin@Test.fr', name: 'Admin', password: 'motdepasse1' } });
     expect(setup.status).toBe(200);
     expect(setup.body.user.role).toBe('admin');

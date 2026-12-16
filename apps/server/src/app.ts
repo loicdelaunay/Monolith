@@ -282,11 +282,12 @@ export class ServerApp {
 
     r.add('GET', '/api/server/info', () => this.info());
 
-    r.add('GET', '/api/setup', (ctx) => ({ required: this.accounts.setupRequired(), local: isLoopbackIp(ctx.ip) }));
+    r.add('GET', '/api/setup', (ctx) => ({ required: this.accounts.setupRequired(), local: isLoopbackIp(ctx.ip) && ctx.req.headers['x-forwarded-for'] === undefined && ctx.req.headers.forwarded === undefined }));
     r.add('POST', '/api/setup', async (ctx) => {
       if (!this.accounts.setupRequired()) throw forbidden('Le serveur est déjà initialisé');
       const body = await readJson<{ email?: string; name?: string; password?: string; setupToken?: string }>(ctx.req);
-      if (!isLoopbackIp(ctx.ip)) {
+      // Sans code : seulement depuis le serveur lui-même (pas une requête relayée par un proxy local).
+      if (!isLoopbackIp(ctx.ip) || ctx.req.headers['x-forwarded-for'] !== undefined || ctx.req.headers.forwarded !== undefined) {
         const expected = this.db.setting('setup_token');
         if (!expected || body.setupToken?.trim() !== expected) throw forbidden('Code d’initialisation requis (affiché dans la console du serveur et dans setup-token.txt)');
       }

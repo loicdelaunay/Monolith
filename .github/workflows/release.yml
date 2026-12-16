@@ -134,7 +134,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: ${{ always() && needs.package.result == 'success' && needs.server-package.result != 'failure' && needs.server-package.result != 'cancelled' && (startsWith(github.ref, 'refs/tags/v') || inputs.release == 'publish' || inputs.release == 'draft') }}
+    if: ${{ always() && needs.package.result == 'success' && needs.server-check.result == 'success' && needs.server-package.result != 'failure' && needs.server-package.result != 'cancelled' && (startsWith(github.ref, 'refs/tags/v') || inputs.release == 'publish' || inputs.release == 'draft') }}
     needs: [package, server-check, server-package]
     runs-on: ubuntu-latest
     permissions:
