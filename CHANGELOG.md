@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.50 — 2026-12-16
 
 - **Discussion latérale** (panneau de travail, onglet Discussion) : une conversation annexe, à côté de la conversation ouverte, qui répond même pendant que la principale génère. Le modèle connaît l'état de la conversation principale (échanges récents, outils résumés, relus à chaque message) ; rien n'est ajouté à la principale. Plusieurs discussions par conversation ; elles n'apparaissent pas dans la barre latérale et sont supprimées avec leur conversation. Chaque message renvoie l'état de la principale au modèle (jusqu'à environ 15 000 jetons).
 - **Mention « @conversation »** : taper « @ » dans la saisie propose les conversations ; celle choisie est jointe au message (fichier texte : objectif, dernier résumé, échanges récents, outils résumés), et le modèle répond en s'appuyant dessus.
