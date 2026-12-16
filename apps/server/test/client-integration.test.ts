@@ -18,6 +18,8 @@ let admin: string;
 let spaceId = 0;
 let alice: ReturnType<typeof tempHarness>;
 let bob: ReturnType<typeof tempHarness>;
+/** Profils rouverts (même dossier) : supprimés à la fin. */
+const reopened: string[] = [];
 
 async function api<T>(method: string, path: string, body?: unknown, raw?: Buffer): Promise<T> {
   const res = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${admin}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined) });
@@ -74,6 +76,7 @@ afterAll(async () => {
   await app?.close();
   await upstream?.close();
   await removeTempDir(serverDir);
+  for (const dir of reopened) await removeTempDir(dir);
 });
 
 describe('poste connecté à un serveur Monolith', () => {
@@ -200,6 +203,22 @@ describe('poste connecté à un serveur Monolith', () => {
     expect(upstream.requests.length).toBe(count);
     await owner.call('chat.send', { conversationId: convId, input: { text: '@IA résume' } });
     await until(() => upstream.requests.length > count, 'réponse à la mention');
+  });
+
+  it('garde les messages envoyés pendant l’absence du propriétaire et répond à son retour', async () => {
+    const dir = alice.dir;
+    await alice.harness.generation.idle();
+    await alice.harness.close();
+    const mirror = bob.harness.conversations.listCollab()[0]!;
+    await until(() => !bob.harness.conversations.get(mirror.id).collab!.ownerOnline, 'propriétaire hors ligne chez Bob');
+    await bob.harness.call('chat.send', { conversationId: mirror.id, input: { text: '@IA message pendant ton absence' } });
+    const before = upstream.requests.length;
+    // Le propriétaire relance Monolith : reconnexion, reprise du message, réponse de l'IA.
+    alice = tempHarness(dir);
+    reopened.push(dir);
+    await until(() => upstream.requests.length > before, 'réponse au retour du propriétaire', 15_000);
+    await until(() => bob.harness.messages.list(mirror.id).some((m) => m.role === 'assistant' && m.status === 'complete' && textOf(m).includes('pendant ton absence')), 'réponse chez Bob', 15_000);
+    expect(alice.harness.messages.list(convId).some((m) => m.author?.name === 'Bob' && textOf(m).includes('pendant ton absence'))).toBe(true);
   });
 
   it('se déconnecte : fournisseurs partagés et réglages imposés retirés, partages en lecture seule', async () => {
