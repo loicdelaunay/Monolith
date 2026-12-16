@@ -1,5 +1,5 @@
 import { checkProxy } from '../tools/web-http.ts';
-import { DEFAULT_SETTINGS, HarnessError, PERMISSION_POLICIES, type PermissionPolicy, SETTINGS_BOUNDS, type Settings, type SettingsPatch, type SettingsSection, sanitizeShortcuts, type SubagentPreset } from '@monolith/contracts';
+import { DEFAULT_SETTINGS, HarnessError, PERMISSION_POLICIES, type PermissionPolicy, SETTINGS_BOUNDS, type Settings, type SettingsPatch, type SettingsSection, sanitizeCustomThemes, sanitizeShortcuts, type SubagentPreset } from '@monolith/contracts';
 import type { Database } from '../storage/database.ts';
 import type { EventBus } from '../events.ts';
 
@@ -107,6 +107,7 @@ export class SettingsService {
       // Listes structurées : validées élément par élément.
       if (section === 'shortcuts' && key === 'items') v = sanitizeShortcuts(value);
       if (section === 'subagents' && key === 'presets') v = sanitizePresets(value);
+      if (section === 'appearance' && key === 'customThemes') v = sanitizeCustomThemes(value);
       if (section === 'appearance' && (key === 'logoLight' || key === 'logoDark') && value !== null && !(typeof value === 'string' && /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 360_000)) continue;
       if (section === 'appearance' && key === 'appName' && typeof value === 'string') v = value.trim().slice(0, 40);
       if (section === 'web' && key === 'searchProvider' && !['duckduckgo', 'searxng', 'none'].includes(String(value))) continue;

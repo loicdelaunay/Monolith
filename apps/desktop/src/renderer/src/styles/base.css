@@ -24,6 +24,7 @@
   --mh-font-ui: system-ui, sans-serif;
   --mh-font-mono: ui-monospace, monospace;
   --mh-transition: 120ms ease;
+  --mh-ui-size: 14px;
   color-scheme: light;
 }
 
@@ -42,7 +43,7 @@ body {
   background: var(--mh-bg);
   color: var(--mh-text);
   font-family: var(--mh-font-ui);
-  font-size: 14px;
+  font-size: var(--mh-ui-size);
   line-height: 1.45;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;

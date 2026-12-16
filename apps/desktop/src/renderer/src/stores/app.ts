@@ -37,6 +37,45 @@ export const store = reactive({
   proposals: new Map<Id, FileProposal[]>(),
   /** Connexion au serveur Monolith (configuration imposée, espace, propositions de partage). */
   server: null as ServerStatus | null,
+  /**
+   * Conversations terminées pendant qu'on ne les regardait pas (identifiant → heure de fin), jusqu'à
+   * leur ouverture : alimente la carte « À reprendre » de la barre latérale. Gardé d'un lancement à l'autre.
+   */
+  finishedUnseen: new Map<Id, number>(),
+});
+
+const FINISHED_KEY = 'mh.finishedUnseen';
+function loadFinished(): Map<Id, number> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FINISHED_KEY) ?? '[]') as unknown;
+    return new Map(Array.isArray(raw) ? raw.filter((e): e is [Id, number] => Array.isArray(e) && typeof e[0] === 'number' && typeof e[1] === 'number') : []);
+  } catch {
+    return new Map();
+  }
+}
+function saveFinished(): void {
+  try {
+    localStorage.setItem(FINISHED_KEY, JSON.stringify([...store.finishedUnseen]));
+  } catch {
+    // Stockage indisponible : la carte reste juste pour cette session.
+  }
+}
+/** Retire des conversations terminées non vues (ouverture, nouvelle génération, suppression, « marquer comme vue »). */
+export function markSeen(ids: Iterable<Id>): void {
+  let changed = false;
+  for (const id of ids) changed = store.finishedUnseen.delete(id) || changed;
+  if (changed) saveFinished();
+}
+function markFinished(id: Id): void {
+  const c = store.conversations.get(id);
+  if (!c || c.parentId !== null) return;
+  if (id === store.activeId && document.hasFocus()) return;
+  store.finishedUnseen.set(id, Date.now());
+  saveFinished();
+}
+// Conversation affichée quand la fenêtre reprend le focus : elle est vue.
+window.addEventListener('focus', () => {
+  if (store.activeId !== null) markSeen([store.activeId]);
 });
 
 /** Message humain écrit sur ce poste (sans auteur, ou auteur = utilisateur connecté au serveur). */
@@ -129,6 +168,34 @@ export function attentionOf(id: Id): ConversationAttention | null {
   return null;
 }
 
+/** Élément de la carte « À reprendre » : conversation qui attend l'utilisateur, ou terminée sans avoir été vue. */
+export interface SurfacedConversation {
+  conversation: Conversation;
+  attention: ConversationAttention | null;
+  finishedAt: number | null;
+}
+
+/**
+ * Carte « À reprendre » (réglage chat.surfaceAttention) : d'abord ce qui attend une réponse, puis les
+ * conversations terminées, de la plus récente à la plus ancienne. Archivées et sous-agents exclus
+ * (l'attente d'un sous-agent remonte sur sa conversation principale).
+ */
+export const surfacedConversations = computed<SurfacedConversation[]>(() => {
+  if (!store.settings?.chat.surfaceAttention) return [];
+  const waiting: SurfacedConversation[] = [];
+  const finished: SurfacedConversation[] = [];
+  for (const c of store.conversations.values()) {
+    if (c.parentId !== null || c.archived) continue;
+    const attention = attentionOf(c.id);
+    const finishedAt = store.finishedUnseen.get(c.id) ?? null;
+    if (attention) waiting.push({ conversation: c, attention, finishedAt });
+    else if (finishedAt !== null && !c.generating) finished.push({ conversation: c, attention: null, finishedAt });
+  }
+  waiting.sort((a, b) => b.conversation.id - a.conversation.id);
+  finished.sort((a, b) => b.finishedAt! - a.finishedAt!);
+  return [...waiting, ...finished];
+});
+
 /** Attentes qui arrêtent le modèle tant que l'utilisateur n'a pas répondu (des propositions ne l'arrêtent pas). */
 const BLOCKING: readonly ConversationAttention[] = ['permission', 'question', 'loop'];
 
@@ -202,6 +269,7 @@ function releaseMessages(): void {
 export async function openConversation(id: Id | null): Promise<void> {
   store.activeId = id;
   if (id === null) return;
+  markSeen([id]);
   const at = recent.indexOf(id);
   if (at !== -1) recent.splice(at, 1);
   recent.unshift(id);
@@ -261,6 +329,7 @@ function wireEvents(): void {
   });
   api.on('conversation.deleted', ({ id }) => {
     store.conversations.delete(id);
+    markSeen([id]);
     messageCache.delete(id);
     loadedIds.delete(id);
     if (store.activeId === id) store.activeId = null;
@@ -334,9 +403,14 @@ function wireEvents(): void {
     if (c) c.attention = attention;
   });
   api.on('generation.state', (state) => {
-    if (state.status === 'finished') store.generations.delete(state.conversationId);
-    else store.generations.set(state.conversationId, state);
     const c = store.conversations.get(state.conversationId);
+    if (state.status === 'finished') {
+      store.generations.delete(state.conversationId);
+      if (c?.generating) markFinished(state.conversationId);
+    } else {
+      store.generations.set(state.conversationId, state);
+      markSeen([state.conversationId]);
+    }
     if (c) c.generating = state.status !== 'finished';
   });
 }
@@ -358,6 +432,9 @@ export async function reloadAll(): Promise<void> {
   Object.assign(store, { info, settings, projects, providers, presets, templates });
   store.conversations = new Map(conversations.map((c) => [c.id, c]));
   store.generations = new Map(active.map((g) => [g.conversationId, g]));
+  // Conversations disparues ou reparties depuis le dernier lancement : retirées de « À reprendre ».
+  if (store.finishedUnseen.size === 0) store.finishedUnseen = loadFinished();
+  markSeen([...store.finishedUnseen.keys()].filter((id) => !store.conversations.has(id) || store.conversations.get(id)!.generating));
   if (store.activeId !== null) {
     if (store.conversations.has(store.activeId)) await loadMessages(store.activeId);
     else store.activeId = null;

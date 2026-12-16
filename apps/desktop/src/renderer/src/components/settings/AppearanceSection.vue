@@ -8,10 +8,16 @@ import type { Settings } from '@monolith/contracts';
 import InputText from 'primevue/inputtext';
 import Button from 'primevue/button';
 import { useToast } from 'primevue/usetoast';
-import { FONT_CHOICES, MONO_CHOICES, THEMES, findTheme } from '../../theme/themes.ts';
+import { useConfirm } from 'primevue/useconfirm';
+import { computed, ref } from 'vue';
+import { MAX_CUSTOM_THEMES, sanitizeCustomTheme, type CustomTheme, type ThemeExport } from '@monolith/contracts';
+import { FONT_CHOICES, MONO_CHOICES, THEMES, allThemes, copyTheme, findTheme, variantOf, type ThemeDefinition } from '../../theme/themes.ts';
+import { host } from '../../api.ts';
+import ThemeEditor from './ThemeEditor.vue';
 
 const props = defineProps<{ draft: Settings }>();
 const toast = useToast();
+const confirm = useConfirm();
 const backgrounds = ['none', 'gradient', 'aurora', 'particles'] as const;
 function pickLogo(key: 'logoLight' | 'logoDark', e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0];
@@ -33,11 +39,84 @@ const titleBars = ['custom', 'system'] as const;
 type BubbleKey = 'userBubble' | 'assistantBubble' | 'toolBubble';
 const bubbles: BubbleKey[] = ['userBubble', 'assistantBubble', 'toolBubble'];
 
+const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
 /** Accent affiché lorsque l'accent personnalisé est vide : celui du thème choisi. */
 function themeAccent(): string {
-  const th = findTheme(props.draft.appearance.theme);
-  return (props.draft.appearance.mode === 'light' && th.light ? th.light : th.dark).accent;
+  const a = props.draft.appearance;
+  const wantDark = a.mode === 'dark' || (a.mode === 'system' && prefersDark);
+  return variantOf(findTheme(a.theme, a.customThemes), wantDark).tokens.accent;
 }
+
+// ---------- Thèmes personnalisés ----------
+const themes = computed(() => allThemes(props.draft.appearance.customThemes));
+const current = computed(() => findTheme(props.draft.appearance.theme, props.draft.appearance.customThemes));
+/** Thème personnalisé sélectionné : modifié en place dans le brouillon (aperçu en direct). */
+const editing = computed(() => props.draft.appearance.customThemes.find((x) => x.id === props.draft.appearance.theme) ?? null);
+const themeName = (th: ThemeDefinition) => th.name[locale.value === 'fr' ? 'fr' : 'en'];
+
+function addTheme(theme: CustomTheme): boolean {
+  if (props.draft.appearance.customThemes.length >= MAX_CUSTOM_THEMES) {
+    toast.add({ severity: 'warn', summary: t('settings.appearance.themeEditor.importFull', { max: MAX_CUSTOM_THEMES }), life: 5000 });
+    return false;
+  }
+  props.draft.appearance.customThemes.push(theme);
+  props.draft.appearance.theme = theme.id;
+  return true;
+}
+function createTheme(source: ThemeDefinition = current.value) {
+  addTheme(copyTheme(source, t('settings.appearance.themeEditor.copyOf', { name: themeName(source) })));
+}
+function deleteTheme(theme: CustomTheme) {
+  confirm.require({
+    header: t('settings.appearance.themeEditor.delete'),
+    message: t('settings.appearance.themeEditor.deleteConfirm', { name: theme.name }),
+    icon: 'pi pi-trash',
+    rejectProps: { label: t('common.cancel'), severity: 'secondary', outlined: true },
+    acceptProps: { label: t('common.delete'), severity: 'danger' },
+    accept: () => {
+      const list = props.draft.appearance.customThemes;
+      const i = list.findIndex((x) => x.id === theme.id);
+      if (i !== -1) list.splice(i, 1);
+      if (props.draft.appearance.theme === theme.id) props.draft.appearance.theme = THEMES[0]!.id;
+    },
+  });
+}
+async function exportTheme(theme: CustomTheme) {
+  const { id: _id, ...rest } = theme;
+  const data: ThemeExport = { format: 'monolith-theme', version: 1, theme: rest };
+  const slug = theme.name.normalize('NFD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'theme';
+  try {
+    const path = await host.saveTextFile(`${slug}.monolith-theme.json`, JSON.stringify(data, null, 2), [{ name: 'Monolith theme', extensions: ['json'] }]);
+    if (path) toast.add({ severity: 'success', summary: t('settings.appearance.themeEditor.exported'), detail: path, life: 5000 });
+  } catch (e) {
+    toast.add({ severity: 'error', summary: String(e), life: 5000 });
+  }
+}
+const importInput = ref<HTMLInputElement | null>(null);
+function importTheme(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0];
+  (e.target as HTMLInputElement).value = '';
+  if (!file) return;
+  const invalid = () => toast.add({ severity: 'error', summary: t('settings.appearance.themeEditor.importInvalid'), life: 5000 });
+  if (file.size > 200_000) return invalid();
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result)) as Partial<ThemeExport> & Record<string, unknown>;
+      const raw = (parsed.format === 'monolith-theme' ? parsed.theme : parsed) as Record<string, unknown> | undefined;
+      const base = THEMES[0]!;
+      const theme = sanitizeCustomTheme({ ...raw, id: copyTheme(base, '').id }, { light: base.light, dark: base.dark });
+      if (!theme) return invalid();
+      if (addTheme(theme)) toast.add({ severity: 'success', summary: t('settings.appearance.themeEditor.importDone', { name: theme.name }), life: 4000 });
+    } catch {
+      invalid();
+    }
+  };
+  reader.readAsText(file);
+}
+/** Police : nom traduit pour les choix proposés, nom saisi pour une police installée. */
+const fontLabel = (f: string) => (FONT_CHOICES.includes(f) ? t(`settings.appearance.fontNames.${f}`) : f);
+const monoLabel = (f: string) => (MONO_CHOICES.includes(f) ? t(`settings.appearance.monoNames.${f}`) : f);
 
 function setColor(key: 'accent' | BubbleKey, e: Event) {
   props.draft.appearance[key] = (e.target as HTMLInputElement).value;
@@ -55,17 +134,24 @@ function setColor(key: 'accent' | BubbleKey, e: Event) {
   <div class="mh-field">
     <span class="mh-label">{{ t('settings.appearance.theme') }}</span>
     <div class="themes" role="radiogroup" :aria-label="t('settings.appearance.theme')">
-      <button v-for="th in THEMES" :key="th.id" type="button" role="radio" :aria-checked="draft.appearance.theme === th.id" class="theme" :class="{ selected: draft.appearance.theme === th.id }" @click="draft.appearance.theme = th.id">
-        <span class="swatch" :style="{ background: th.dark.bg, borderColor: th.dark.border }">
-          <span class="bar" :style="{ background: th.dark.sidebar }" />
-          <span class="dot" :style="{ background: th.dark.accent }" />
+      <button v-for="th in themes" :key="th.id" type="button" role="radio" :aria-checked="draft.appearance.theme === th.id" class="theme" :class="{ selected: draft.appearance.theme === th.id }" @click="draft.appearance.theme = th.id">
+        <span v-for="v in [th.dark, th.light].filter((x) => !!x)" :key="v!.bg" class="swatch" :style="{ background: v!.bg, borderColor: v!.border }">
+          <span class="bar" :style="{ background: v!.sidebar }" />
+          <span class="dot" :style="{ background: v!.accent }" />
         </span>
-        <span v-if="th.light" class="swatch" :style="{ background: th.light.bg, borderColor: th.light.border }">
-          <span class="bar" :style="{ background: th.light.sidebar }" />
-          <span class="dot" :style="{ background: th.light.accent }" />
-        </span>
-        <span class="theme-name">{{ th.name[locale === 'fr' ? 'fr' : 'en'] }}</span>
+        <span class="theme-name">{{ themeName(th) }}</span>
+        <span v-if="th.custom" class="theme-badge">{{ t('settings.appearance.themeEditor.custom') }}</span>
       </button>
+    </div>
+    <div class="mh-row wrap theme-actions">
+      <Button :label="t('settings.appearance.themeEditor.create')" icon="pi pi-plus" size="small" severity="secondary" outlined v-tooltip.top="t('settings.appearance.themeEditor.createHint')" @click="createTheme()" />
+      <Button :label="t('settings.appearance.themeEditor.import')" icon="pi pi-upload" size="small" severity="secondary" text @click="importInput?.click()" />
+      <input ref="importInput" type="file" accept="application/json,.json" hidden @change="importTheme" />
+    </div>
+    <ThemeEditor v-if="editing" :key="editing.id" :theme="editing" :appearance="draft.appearance" @duplicate="createTheme(current)" @export="exportTheme(editing)" @delete="deleteTheme(editing)" />
+    <div v-else class="builtin-note">
+      <p class="mh-hint">{{ t('settings.appearance.themeEditor.builtinHint') }}</p>
+      <Button :label="t('settings.appearance.themeEditor.customize')" icon="pi pi-sliders-h" size="small" @click="createTheme(current)" />
     </div>
   </div>
 
@@ -82,21 +168,23 @@ function setColor(key: 'accent' | BubbleKey, e: Event) {
   <div class="grid">
     <div class="mh-field">
       <label for="f-ui">{{ t('settings.appearance.uiFont') }}</label>
-      <Select input-id="f-ui" v-model="draft.appearance.uiFont" :options="FONT_CHOICES" :option-label="(f: string) => t(`settings.appearance.fontNames.${f}`)" />
+      <Select input-id="f-ui" v-model="draft.appearance.uiFont" :options="FONT_CHOICES" :option-label="fontLabel" editable />
     </div>
     <div class="mh-field">
       <label for="f-in">{{ t('settings.appearance.inputFont') }}</label>
-      <Select input-id="f-in" v-model="draft.appearance.inputFont" :options="FONT_CHOICES" :option-label="(f: string) => t(`settings.appearance.fontNames.${f}`)" />
+      <Select input-id="f-in" v-model="draft.appearance.inputFont" :options="FONT_CHOICES" :option-label="fontLabel" editable />
     </div>
     <div class="mh-field">
       <label for="f-re">{{ t('settings.appearance.replyFont') }}</label>
-      <Select input-id="f-re" v-model="draft.appearance.replyFont" :options="FONT_CHOICES" :option-label="(f: string) => t(`settings.appearance.fontNames.${f}`)" />
+      <Select input-id="f-re" v-model="draft.appearance.replyFont" :options="FONT_CHOICES" :option-label="fontLabel" editable />
     </div>
     <div class="mh-field">
       <label for="f-mono">{{ t('settings.appearance.monoFont') }}</label>
-      <Select input-id="f-mono" v-model="draft.appearance.monoFont" :options="MONO_CHOICES" :option-label="(f: string) => t(`settings.appearance.monoNames.${f}`)" />
+      <Select input-id="f-mono" v-model="draft.appearance.monoFont" :options="MONO_CHOICES" :option-label="monoLabel" editable />
     </div>
   </div>
+
+  <p class="mh-hint fonts-hint">{{ t('settings.appearance.customFont') }}</p>
 
   <div class="grid">
     <div class="mh-field">
@@ -241,6 +329,31 @@ function setColor(key: 'accent' | BubbleKey, e: Event) {
   width: 14px;
   height: 14px;
   border-radius: 50%;
+}
+.theme-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mh-accent) 16%, transparent);
+  color: var(--mh-accent);
+}
+.theme-actions {
+  margin-top: 10px;
+  gap: 6px;
+}
+.builtin-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+.builtin-note .mh-hint {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.fonts-hint {
+  margin-top: -4px;
 }
 .grid {
   display: grid;

@@ -1,25 +1,8 @@
 import { palette, updatePreset } from '@primeuix/themes';
-import type { Settings } from '@monolith/contracts';
+import { THEME_COLOR_KEYS, THEME_STYLE_DEFAULTS, type CustomTheme, type Settings, type ThemeColors } from '@monolith/contracts';
 
 /** Jetons de couleur d'une variante (claire ou sombre) d'un thème. */
-export interface ThemeTokens {
-  bg: string;
-  sidebar: string;
-  surface: string;
-  elevated: string;
-  hover: string;
-  border: string;
-  text: string;
-  muted: string;
-  accent: string;
-  accentText: string;
-  userBubble: string;
-  assistantBubble: string;
-  toolBubble: string;
-  codeBg: string;
-  danger: string;
-  warning: string;
-  success: string;
+export interface ThemeTokens extends ThemeColors {
   /** Palette de surface PrimeVue (0 → 950). */
   surfaceScale: Record<string, string>;
 }
@@ -27,8 +10,11 @@ export interface ThemeTokens {
 export interface ThemeDefinition {
   id: string;
   name: { fr: string; en: string };
+  /** Au moins une variante ; une seule sert quel que soit le mode. */
   light: ThemeTokens | null;
-  dark: ThemeTokens;
+  dark: ThemeTokens | null;
+  /** Thème créé par l'utilisateur (modifiable, exportable). */
+  custom?: CustomTheme;
 }
 
 const zincLight = { 0: '#ffffff', 50: '#fafafa', 100: '#f4f4f5', 200: '#e4e4e7', 300: '#d4d4d8', 400: '#a1a1aa', 500: '#71717a', 600: '#52525b', 700: '#3f3f46', 800: '#27272a', 900: '#18181b', 950: '#09090b' };
@@ -80,8 +66,92 @@ export const THEMES: ThemeDefinition[] = [
   },
 ];
 
-export function findTheme(id: string): ThemeDefinition {
+// ---------- Thèmes personnalisés ----------
+
+function hexToRgb(hex: string): [number, number, number] | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(hex.trim());
+  if (!m) return null;
+  const h = m[1]!.length === 3 ? m[1]!.replace(/./g, (c) => c + c) : m[1]!;
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+}
+/** Mélange de deux couleurs hexadécimales (t = part de `b`) ; `a` si l'une n'est pas hexadécimale. */
+export function mixHex(a: string, b: string, t: number): string {
+  const x = hexToRgb(a);
+  const y = hexToRgb(b);
+  if (!x || !y) return a;
+  return `#${x.map((v, i) => Math.round(v + (y[i]! - v) * t).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Palette de surface PrimeVue déduite des couleurs d'une variante (fonds → texte). */
+export function surfaceScaleFrom(c: ThemeColors, dark: boolean): Record<string, string> {
+  if (dark) {
+    const steps: Record<string, number> = { 50: 0.03, 100: 0.1, 200: 0.24, 300: 0.4, 400: 0.54, 500: 0.66, 600: 0.78 };
+    const scale: Record<string, string> = { 0: '#ffffff' };
+    for (const [k, t] of Object.entries(steps)) scale[k] = mixHex(c.text, c.bg, t);
+    return { ...scale, 700: c.border, 800: c.elevated, 900: c.surface, 950: c.bg };
+  }
+  return {
+    0: '#ffffff',
+    50: c.bg,
+    100: c.hover,
+    200: c.border,
+    300: mixHex(c.border, c.text, 0.15),
+    400: mixHex(c.border, c.text, 0.35),
+    500: c.muted,
+    600: mixHex(c.muted, c.text, 0.35),
+    700: mixHex(c.muted, c.text, 0.6),
+    800: mixHex(c.muted, c.text, 0.82),
+    900: c.text,
+    950: mixHex(c.text, '#000000', 0.4),
+  };
+}
+
+function colorsOf(tokens: ThemeTokens): ThemeColors {
+  const out = {} as ThemeColors;
+  for (const k of THEME_COLOR_KEYS) out[k] = tokens[k];
+  return out;
+}
+
+function toDefinition(theme: CustomTheme): ThemeDefinition {
+  return {
+    id: theme.id,
+    name: { fr: theme.name, en: theme.name },
+    light: theme.light ? { ...theme.light, surfaceScale: surfaceScaleFrom(theme.light, false) } : null,
+    dark: theme.dark ? { ...theme.dark, surfaceScale: surfaceScaleFrom(theme.dark, true) } : null,
+    custom: theme,
+  };
+}
+
+/** Thèmes intégrés puis thèmes de l'utilisateur. */
+export function allThemes(custom: readonly CustomTheme[] = []): ThemeDefinition[] {
+  return [...THEMES, ...custom.map(toDefinition)];
+}
+
+export function findTheme(id: string, custom: readonly CustomTheme[] = []): ThemeDefinition {
+  const own = custom.find((t) => t.id === id);
+  if (own) return toDefinition(own);
   return THEMES.find((t) => t.id === id) ?? THEMES[0]!;
+}
+
+/** Variante affichée d'un thème : celle du mode demandé si elle existe, sinon l'autre. */
+export function variantOf(theme: ThemeDefinition, dark: boolean): { dark: boolean; tokens: ThemeTokens } {
+  if (dark && theme.dark) return { dark: true, tokens: theme.dark };
+  if (!dark && theme.light) return { dark: false, tokens: theme.light };
+  return theme.dark ? { dark: true, tokens: theme.dark } : { dark: false, tokens: theme.light! };
+}
+
+/** Nouveau thème personnalisé, copie d'un thème existant (couleurs, forme, CSS). */
+export function copyTheme(source: ThemeDefinition, name: string): CustomTheme {
+  return {
+    id: `custom-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    name: name.slice(0, 60),
+    light: source.light ? colorsOf(source.light) : null,
+    dark: source.dark ? colorsOf(source.dark) : null,
+    radius: source.custom?.radius ?? THEME_STYLE_DEFAULTS.radius,
+    uiFontSize: source.custom?.uiFontSize ?? THEME_STYLE_DEFAULTS.uiFontSize,
+    transitionMs: source.custom?.transitionMs ?? THEME_STYLE_DEFAULTS.transitionMs,
+    css: source.custom?.css ?? '',
+  };
 }
 
 const FONT_STACKS: Record<string, string> = {
@@ -98,6 +168,34 @@ const MONO_STACKS: Record<string, string> = {
 export const FONT_CHOICES = Object.keys(FONT_STACKS);
 export const MONO_CHOICES = Object.keys(MONO_STACKS);
 
+/**
+ * Police choisie : un des choix proposés, ou le nom d'une police installée sur le poste (saisi
+ * librement), suivi de la police par défaut au cas où elle manquerait.
+ */
+export function fontStack(value: string, stacks: Record<string, string>, fallback: string): string {
+  const known = stacks[value];
+  if (known) return known;
+  const family = value.replace(/["';{}<>\\]/g, '').trim().slice(0, 80);
+  return family ? `"${family}", ${stacks[fallback]}` : stacks[fallback]!;
+}
+
+/** CSS du thème personnalisé actif, dans une balise dédiée après les styles de l'application. */
+function applyThemeCss(css: string): void {
+  let el = document.getElementById('mh-theme-css') as HTMLStyleElement | null;
+  if (!css) {
+    el?.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement('style');
+    el.id = 'mh-theme-css';
+    document.head.appendChild(el);
+  } else if (el !== document.head.lastElementChild) {
+    document.head.appendChild(el);
+  }
+  if (el.textContent !== css) el.textContent = css;
+}
+
 let lastApplied = '';
 
 /**
@@ -105,10 +203,10 @@ let lastApplied = '';
  * (aucun recalcul de style inutile au repos).
  */
 export function applyAppearance(appearance: Settings['appearance'], prefersDark: boolean): { dark: boolean; tokens: ThemeTokens } {
-  const theme = findTheme(appearance.theme);
+  const theme = findTheme(appearance.theme, appearance.customThemes ?? []);
   const wantDark = appearance.mode === 'dark' || (appearance.mode === 'system' && prefersDark);
-  const dark = wantDark || !theme.light;
-  const base = dark ? theme.dark : theme.light!;
+  const { dark, tokens: base } = variantOf(theme, wantDark);
+  const style = theme.custom ?? THEME_STYLE_DEFAULTS;
   const tokens: ThemeTokens = {
     ...base,
     ...(appearance.accent ? { accent: appearance.accent } : {}),
@@ -135,12 +233,16 @@ export function applyAppearance(appearance: Settings['appearance'], prefersDark:
     '--mh-danger': tokens.danger,
     '--mh-warning': tokens.warning,
     '--mh-success': tokens.success,
-    '--mh-font-ui': FONT_STACKS[appearance.uiFont] ?? FONT_STACKS.system!,
-    '--mh-font-input': FONT_STACKS[appearance.inputFont] ?? FONT_STACKS.system!,
-    '--mh-font-reply': FONT_STACKS[appearance.replyFont] ?? FONT_STACKS.system!,
-    '--mh-font-mono': MONO_STACKS[appearance.monoFont] ?? MONO_STACKS.default!,
+    '--mh-font-ui': fontStack(appearance.uiFont, FONT_STACKS, 'system'),
+    '--mh-font-input': fontStack(appearance.inputFont, FONT_STACKS, 'system'),
+    '--mh-font-reply': fontStack(appearance.replyFont, FONT_STACKS, 'system'),
+    '--mh-font-mono': fontStack(appearance.monoFont, MONO_STACKS, 'default'),
     '--mh-reading-size': `${appearance.readingSize}px`,
     '--mh-density': appearance.density === 'compact' ? '0.75' : '1',
+    '--mh-radius': `${style.radius}px`,
+    '--mh-radius-sm': `${Math.round(style.radius * 0.7)}px`,
+    '--mh-ui-size': `${style.uiFontSize}px`,
+    '--mh-transition': `${style.transitionMs}ms ease`,
   };
   const root = document.documentElement;
   for (const [k, v] of Object.entries(vars)) {
@@ -148,8 +250,9 @@ export function applyAppearance(appearance: Settings['appearance'], prefersDark:
   }
   root.classList.toggle('mh-dark', dark);
   root.dataset.density = appearance.density;
+  applyThemeCss(theme.custom?.css ?? '');
 
-  const key = `${theme.id}|${dark}|${tokens.accent}`;
+  const key = `${theme.id}|${dark}|${tokens.accent}|${tokens.accentText}|${tokens.text}|${JSON.stringify(tokens.surfaceScale)}`;
   if (key !== lastApplied) {
     lastApplied = key;
     updatePreset({

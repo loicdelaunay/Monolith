@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { mockProvider, standardStream, tempHarness, writeFragmented } from './helpers.ts';
 import { nextRun, parseCron } from '../src/services/scheduler.ts';
+import { THEME_COLOR_KEYS, type ThemeColors } from '@monolith/contracts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -124,6 +125,19 @@ describe('maintenance et réglages', () => {
     await h.call('settings.update', { appearance: { logoLight: 'javascript:alert(1)', appName: '  Mon atelier  ', backgroundAnimation: 'disco' as 'none' } });
     const s = await h.call('settings.get');
     expect(s.appearance).toMatchObject({ logoLight: null, appName: 'Mon atelier', backgroundAnimation: 'none' });
+    // Thèmes personnalisés : validés à l'enregistrement (couleur injectée refusée, bornes appliquées).
+    const dark = Object.fromEntries(THEME_COLOR_KEYS.map((k) => [k, '#101010'])) as ThemeColors;
+    const saved = await h.call('settings.update', {
+      appearance: {
+        theme: 'custom-x',
+        customThemes: [
+          { id: 'custom-x', name: 'X', light: null, dark, radius: 40, uiFontSize: 14, transitionMs: 0, css: '.a{}' },
+          { id: 'custom-y', name: 'Y', light: null, dark: { ...dark, bg: '#000;} body{display:none' }, radius: 4, uiFontSize: 14, transitionMs: 0, css: '' },
+        ],
+      },
+    });
+    expect(saved.appearance.theme).toBe('custom-x');
+    expect(saved.appearance.customThemes.map((x) => [x.id, x.radius])).toEqual([['custom-x', 24]]);
     await expect(h.call('settings.update', { web: { httpProxyUrl: 'http://u:p@proxy:1' } })).rejects.toThrow(/identifiants/);
   });
 });

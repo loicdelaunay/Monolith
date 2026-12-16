@@ -4,6 +4,13 @@ Toutes les modifications visibles sont listées ici, de la plus récente à la p
 
 ## Non publié
 
+- **Thèmes personnalisés** (Réglages › Apparence).
+  - « Personnaliser » ou « Créer un thème » copie le thème affiché ; le thème copié se règle dans l'éditeur : nom, 17 couleurs par variante (fonds, barre latérale, surfaces, survol, bordures, texte, accent, bulles, code, erreur, avertissement, succès), variante claire, sombre ou les deux, arrondi des angles, taille du texte de l'interface, durée des transitions et CSS libre pour tout autre détail.
+  - Aperçu en direct dans l'application, et aperçu intégré de la variante modifiée quand l'application affiche l'autre. Une couleur saisie à la main n'est appliquée que si elle est valide.
+  - Export et import en JSON (`.monolith-theme.json`), duplication, suppression. Les thèmes sont validés par le moteur : couleurs sans possibilité d'injecter du CSS, valeurs bornées, 30 thèmes au plus.
+  - Polices : en plus des choix proposés, le nom de n'importe quelle police installée sur le poste.
+- **Carte « À reprendre »** (Réglages › Chat, désactivée par défaut) : en haut de la barre latérale, les conversations terminées pendant que vous regardiez ailleurs et celles qui attendent votre réponse (autorisation, question, boucle détectée, propositions, y compris d'un sous-agent). Elles reprennent leur place une fois ouvertes (terminées) ou traitées (en attente) ; « Marquer comme vue » les retire sans les ouvrir.
+- **Correction : titres de conversation en italique.** Depuis la 3.0.0-alpha.48, tous les titres de la barre latérale étaient en italique ; seules les conversations archivées le sont de nouveau.
 - **Serveur : réglages HTTPS vérifiés.** Un chemin de certificat introuvable ou un certificat refusé n'est plus enregistré dans `server.json` : l'administration affiche la raison. Avant, le serveur ne redémarrait plus après un tel réglage, avec une erreur système brute (`ENOENT`).
   - Cause constatée : le gestionnaire de mots de passe du navigateur remplissait la page Serveur avec l'e-mail (dans « fichier PFX ») et le mot de passe du compte (dans « Mot de passe du certificat »). Ces champs, comme ceux des clés d'API des fournisseurs partagés, ne sont plus remplis automatiquement, et seuls les réglages modifiés sont envoyés.
   - Au démarrage, un réglage HTTPS inutilisable donne un message clair, aussi écrit dans `data/logs/server.log` (utile quand le serveur est relancé en arrière-plan).

@@ -15,7 +15,7 @@ import type { Conversation, Id, Project, SearchHit } from '@monolith/contracts';
 import { api, errorMessage, host } from '../api.ts';
 import ConversationStatus from './ConversationStatus.vue';
 import SubagentRows from './SubagentRows.vue';
-import { activeConversation, conversationsIn, openConversation, store } from '../stores/app.ts';
+import { activeConversation, conversationsIn, markSeen, openConversation, store, surfacedConversations } from '../stores/app.ts';
 import { chatActions } from '../lib/chat-actions.ts';
 import NotificationsBell from './NotificationsBell.vue';
 import { uiState, type SettingsSectionId } from '../ui-state.ts';
@@ -54,6 +54,16 @@ watch(query, (q) => {
   }, 180);
 });
 onBeforeUnmount(() => clearTimeout(searchTimer));
+
+// ---------- Carte « À reprendre » (réglage chat.surfaceAttention) ----------
+// Les conversations de la carte quittent leur place habituelle et la reprennent une fois vues ou traitées.
+const surfacedIds = computed(() => new Set(surfacedConversations.value.map((s) => s.conversation.id)));
+const surfacedFinished = computed(() => surfacedConversations.value.filter((s) => !s.attention).map((s) => s.conversation.id));
+function rows(projectId: Id | null): Conversation[] {
+  const list = conversationsIn(projectId, showArchived.value);
+  const ids = surfacedIds.value;
+  return ids.size > 0 && list.some((c) => ids.has(c.id)) ? list.filter((c) => !ids.has(c.id)) : list;
+}
 
 // ---------- Création ----------
 async function newConversation(projectId: Id | null = activeConversation.value?.projectId ?? null) {
@@ -169,7 +179,7 @@ async function confirmProjectDelete(deleteConversations: boolean) {
 const selected = ref(new Set<Id>());
 const selectionAnchor = ref<Id | null>(null);
 /** Ordre affiché (espace personnel puis projets dépliés) : base des plages Maj+clic. */
-const visibleOrder = computed(() => [...conversationsIn(null, showArchived.value), ...store.projects.flatMap((p) => (collapsed.value.has(p.id) ? [] : conversationsIn(p.id, showArchived.value)))].map((c) => c.id));
+const visibleOrder = computed(() => [...surfacedConversations.value.map((s) => s.conversation), ...rows(null), ...store.projects.flatMap((p) => (collapsed.value.has(p.id) ? [] : rows(p.id)))].map((c) => c.id));
 const selectedList = computed(() => [...selected.value].map((id) => store.conversations.get(id)).filter((c): c is Conversation => !!c));
 function clearSelection() {
   selected.value = new Set();
@@ -357,6 +367,31 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
           <button type="button" class="mh-icon-btn small danger" :aria-label="t('sidebar.deleteSelection', { count: selected.size })" v-tooltip="t('sidebar.deleteSelection', { count: selected.size })" @click="deleteSelection(selectedList)"><i class="pi pi-trash" /></button>
           <button type="button" class="mh-icon-btn small" :aria-label="t('sidebar.clearSelection')" v-tooltip="t('sidebar.clearSelection')" @click="clearSelection"><i class="pi pi-times" /></button>
         </div>
+        <!-- À reprendre : terminées sans avoir été vues, ou en attente d'une réponse -->
+        <section v-if="surfacedConversations.length > 0" class="surfaced" :aria-label="t('sidebar.surfaced')">
+          <div class="surfaced-head">
+            <i class="pi pi-flag" />
+            <span class="group-name">{{ t('sidebar.surfaced') }}</span>
+            <span class="surfaced-count">{{ surfacedConversations.length }}</span>
+            <button v-if="surfacedFinished.length > 0" type="button" class="mh-icon-btn small" :aria-label="t('sidebar.surfacedDismissAll')" v-tooltip="t('sidebar.surfacedDismissAll')" @click="markSeen(surfacedFinished)"><i class="pi pi-check-square" /></button>
+          </div>
+          <ul class="conversations">
+            <li v-for="s in surfacedConversations" :key="s.conversation.id">
+              <div class="conv surfaced-row" :class="{ active: store.activeId === s.conversation.id, selected: selected.has(s.conversation.id), waiting: !!s.attention }" @contextmenu.prevent="onConversationMenu($event, s.conversation)">
+                <button type="button" class="conv-main" :aria-current="store.activeId === s.conversation.id ? 'page' : undefined" @click="onConversationClick($event, s.conversation)" @keydown.shift.f10.prevent="onConversationMenu($event, s.conversation)">
+                  <i class="pi surfaced-icon" :class="s.attention ? 'pi-exclamation-circle' : 'pi-check-circle'" aria-hidden="true" />
+                  <span class="surfaced-text">
+                    <span class="conv-title">{{ s.conversation.title }}</span>
+                    <span class="surfaced-meta">{{ projectTitle(s.conversation.projectId) }} · {{ s.attention ? t(`sidebar.surfacedAttention.${s.attention}`) : t('sidebar.surfacedFinished') }}</span>
+                  </span>
+                  <ConversationStatus v-if="s.attention" :conversations="[s.conversation]" />
+                </button>
+                <button v-if="!s.attention" type="button" class="mh-icon-btn small more" :aria-label="t('sidebar.surfacedDismiss')" v-tooltip="t('sidebar.surfacedDismiss')" @click.stop="markSeen([s.conversation.id])"><i class="pi pi-check" /></button>
+              </div>
+              <SubagentRows :parent="s.conversation" />
+            </li>
+          </ul>
+        </section>
         <!-- Espace personnel -->
         <section class="group" :class="{ drop: dropTarget === 'personal' }" @dragover.prevent="dropTarget = 'personal'" @dragleave="dropTarget = null" @drop.prevent="dropOnGroup(null)">
           <div class="group-head">
@@ -365,7 +400,7 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
             <button type="button" class="mh-icon-btn small" :aria-label="t('sidebar.newChat')" v-tooltip="t('sidebar.newChat')" @click="newConversation(null)"><i class="pi pi-plus" /></button>
           </div>
           <ul class="conversations">
-            <li v-for="c in conversationsIn(null, showArchived)" :key="c.id">
+            <li v-for="c in rows(null)" :key="c.id">
               <div
                 class="conv"
                 :class="{ active: store.activeId === c.id, selected: selected.has(c.id), archived: c.archived, 'drop-before': dropTarget === `c${c.id}` }"
@@ -416,7 +451,7 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
             <button type="button" class="mh-icon-btn small more" :aria-label="t('sidebar.actions')" @click.stop="openMenu($event, projectMenu(p))"><i class="pi pi-ellipsis-h" /></button>
           </div>
           <ul v-if="!collapsed.has(p.id)" class="conversations">
-            <li v-for="c in conversationsIn(p.id, showArchived)" :key="c.id">
+            <li v-for="c in rows(p.id)" :key="c.id">
               <div
                 class="conv"
                 :class="{ active: store.activeId === c.id, selected: selected.has(c.id), archived: c.archived, 'drop-before': dropTarget === `c${c.id}` }"
@@ -615,14 +650,77 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
 .conv.active {
   background: color-mix(in srgb, var(--mh-accent) 14%, var(--mh-sidebar));
 }
-.conv.archived .collab-icon {
+.conv.archived .conv-title {
+  font-style: italic;
+  opacity: 0.7;
+}
+.surfaced {
+  margin: 0 2px 8px;
+  padding: 2px 2px 2px;
+  border: 1px solid color-mix(in srgb, var(--mh-accent) 35%, var(--mh-border));
+  border-radius: var(--mh-radius);
+  background: color-mix(in srgb, var(--mh-accent) 7%, var(--mh-sidebar));
+}
+.surfaced-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 4px 3px 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mh-text);
+}
+.surfaced-head > .pi {
+  color: var(--mh-accent);
+  font-size: 12px;
+}
+.surfaced-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--mh-accent);
+  color: var(--mh-accent-text);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+.surfaced .conversations {
+  padding-bottom: 2px;
+}
+.surfaced-row .conv-main {
+  padding-left: 8px;
+}
+.surfaced-icon {
+  flex: none;
+  font-size: 13px;
+  color: var(--mh-success);
+}
+.surfaced-row.waiting .surfaced-icon {
+  color: #f97316;
+}
+.surfaced-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.surfaced-text .conv-title {
+  flex: none;
+}
+.surfaced-meta {
+  font-size: 11.5px;
+  color: var(--mh-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.surfaced-row.waiting .surfaced-meta {
+  color: color-mix(in srgb, #f97316 80%, var(--mh-text));
+}
+.collab-icon {
   font-size: 11px;
   color: var(--mh-accent);
   flex: none;
-}
-.conv-title {
-  font-style: italic;
-  opacity: 0.7;
 }
 .conv.drop-before::before {
   content: '';

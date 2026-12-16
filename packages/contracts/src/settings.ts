@@ -14,6 +14,7 @@ export interface ShortcutItem {
 }
 import type { PermissionPolicy, SubagentPreset } from './tools.ts';
 import type { UpdateMode } from './updates.ts';
+import type { CustomTheme } from './theme.ts';
 
 export type Language = 'system' | 'fr' | 'en';
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -57,6 +58,11 @@ export interface Settings {
      * cours (texte, outil) ; sinon il attend la fin de l'étape (frontière contrôlée).
      */
     immediateSteering: boolean;
+    /**
+     * Carte « À reprendre » en haut de la barre latérale : les conversations terminées pendant qu'on
+     * ne les regardait pas, et celles qui attendent une réponse, y remontent jusqu'à leur ouverture.
+     */
+    surfaceAttention: boolean;
     /** « Auto intelligent » : connexion et modèle qui choisissent le niveau de réflexion ; null : ceux de la conversation. */
     smartReasoningProviderId: Id | null;
     smartReasoningModel: string | null;
@@ -89,6 +95,8 @@ export interface Settings {
     logoDark: string | null;
     /** Animation de fond (désactivée par défaut ; respecte la réduction des animations du système). */
     backgroundAnimation: 'none' | 'gradient' | 'aurora' | 'particles';
+    /** Thèmes créés par l'utilisateur ; `theme` peut désigner l'un d'eux (`custom-…`). */
+    customThemes: CustomTheme[];
   };
   network: {
     retryMaxAttempts: number;
@@ -283,6 +291,7 @@ export const DEFAULT_SETTINGS: Settings = {
     namingProviderId: null,
     namingModel: null,
     immediateSteering: false,
+    surfaceAttention: false,
     smartReasoningProviderId: null,
     smartReasoningModel: null,
     autoCompact: true,
@@ -308,6 +317,7 @@ export const DEFAULT_SETTINGS: Settings = {
     logoLight: null,
     logoDark: null,
     backgroundAnimation: 'none',
+    customThemes: [],
   },
   network: {
     retryMaxAttempts: 3,

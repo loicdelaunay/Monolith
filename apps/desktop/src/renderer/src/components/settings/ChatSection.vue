@@ -102,6 +102,13 @@ function setProvider(id: number | null) {
     <label for="lines">{{ t('settings.chat.codeLineNumbers') }}</label>
     <ToggleSwitch input-id="lines" v-model="draft.chat.codeLineNumbers" />
   </div>
+  <div class="mh-switch-row">
+    <div>
+      <label for="surface-attention">{{ t('settings.chat.surfaceAttention') }}</label>
+      <p class="mh-hint">{{ t('settings.chat.surfaceAttentionHint') }}</p>
+    </div>
+    <ToggleSwitch input-id="surface-attention" v-model="draft.chat.surfaceAttention" />
+  </div>
 
   <h3 class="mh-section-title">{{ t('settings.chat.render') }}</h3>
   <div v-for="k in (['mermaid', 'latex', 'htmlPreview', 'fileBadges'] as const)" :key="k" class="mh-switch-row">
