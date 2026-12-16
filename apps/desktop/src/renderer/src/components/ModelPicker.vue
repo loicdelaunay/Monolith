@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { modelName, sortLevels } from '@monolith/contracts';
+import { modelName, selectableLevels } from '@monolith/contracts';
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Popover from 'primevue/popover';
@@ -65,7 +65,7 @@ const fullLabel = computed(() => (provider.value ? `${provider.value.name} / ${l
 /** Niveaux de réflexion : uniquement ceux déclarés pour le modèle ; Auto seul si inconnus. */
 const levels = computed<ReasoningLevel[]>(() => {
   const caps = model.value?.capabilities;
-  return sortLevels(['auto', ...(caps?.reasoningLevels ?? []).filter((l) => !caps?.rejectedLevels.includes(l))]);
+  return selectableLevels(caps);
 });
 const reasoningUnknown = computed(() => levels.value.length === 1 && props.conversation.reasoningLevel === 'auto');
 const levelLabel = computed(() => t(`reasoningLevels.${props.conversation.reasoningLevel}`));

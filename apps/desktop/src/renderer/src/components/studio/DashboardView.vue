@@ -31,7 +31,7 @@ async function exportCsv() {
 
 const periodOptions = computed(() => [7, 30, 90, 365].map((d) => ({ value: d, label: t(`dashboard.periods.${d}`) })));
 const providerOptions = computed(() => [{ value: null, label: t('dashboard.allProviders') }, ...(data.value?.providers ?? []).map((p) => ({ value: p.id, label: p.name }))]);
-const KINDS: UsageRecord['kind'][] = ['chat', 'naming', 'compaction', 'memory', 'vision', 'subagent', 'benchmark', 'tool', 'test', 'other'];
+const KINDS: UsageRecord['kind'][] = ['chat', 'naming', 'compaction', 'memory', 'reasoning', 'vision', 'subagent', 'benchmark', 'tool', 'test', 'other'];
 const kindOptions = computed(() => [{ value: null, label: t('dashboard.allKinds') }, ...KINDS.map((k) => ({ value: k, label: t(`dashboard.kinds.${k}`) }))]);
 
 // Histogramme empilé (entrée / sortie) par jour, en SVG.

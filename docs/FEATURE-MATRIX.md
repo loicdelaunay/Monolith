@@ -55,7 +55,7 @@ Un ✅ signifie que l'action est réellement exécutée par le moteur et couvert
 | C-09 | Duplication / bifurcation depuis un message | ✅ | ✅ | ⬜ | T2 | Depuis un message ou le menu ; provenance conservée (test). |
 | C-10 | « Reprendre ici » (texte + pièces jointes dans l'éditeur), historique précédent préservé | ✅ | ✅ | ⬜ | T2 | Texte et pièces jointes replacés dans l’éditeur ; historique complet sauvegardé dans une conversation archivée (tests). |
 | C-11 | File d'attente : édition, suppression, réordonnancement | ✅ | 🟡 | ⬜ | T2 | Desktop : panneau (modification, suppression, ordre, pause/reprise). CLI : `/queue`, `/unqueue`, `/next`. |
-| C-12 | Instruction pendant génération, traitée à une frontière contrôlée | ✅ | ✅ | ⬜ | T2 | Alt+Entrée / `/steer` ; frontière = fin du tour en cours (frontières entre outils en T3). Test : même instantané. |
+| C-12 | Instruction pendant génération, traitée à une frontière contrôlée | ✅ | ✅ | ⬜ | T2 | Alt+Entrée / `/steer` ; frontière = fin du tour en cours (frontières entre outils en T3). Test : même instantané. Option « Orientation immédiate » (Réglages › Chat) : le texte en cours et l'outil en cours (commande arrêtée, attente d'autorisation ou de réponse annulée) s'interrompent tout de suite, appels suivants non lancés, délégation non interrompue (tests). |
 | C-13 | Annulation d'une génération et de ses travaux enfants | 🟡 | 🟡 | ⬜ | T1 | Annulation de la génération testée (contenu partiel conservé, aucune nouvelle tentative) ; travaux enfants : T7. |
 | C-14 | Instantané de configuration par génération | ✅ | ✅ | ⬜ | T1 | Test : changement de modèle pendant la génération sans effet. |
 

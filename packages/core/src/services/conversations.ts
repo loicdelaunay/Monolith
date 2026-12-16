@@ -44,7 +44,7 @@ interface ConversationRow {
   forced_skills_json: string;
 }
 
-const REASONING: ReasoningLevel[] = ['auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on'];
+const REASONING: ReasoningLevel[] = ['auto', 'smart', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on'];
 const MAX_TITLE = 200;
 const MAX_DRAFT = 2_000_000;
 

@@ -107,7 +107,8 @@ function payload(level: ReasoningLevel, transport: ReasoningTransport): { body: 
  */
 export function planReasoning(requested: ReasoningLevel, caps: ModelCapabilities | null | undefined, transport: ReasoningTransport): ReasoningPlan {
   const auto: ReasoningPlan = { resolution: { requested, sent: null, parameter: null, fallback: null }, body: {} };
-  if (requested === 'auto') return auto;
+  // « Auto intelligent » : le niveau est décidé au début de chaque tour (voir le moteur de génération).
+  if (requested === 'auto' || requested === 'smart') return auto;
   const levels = availableLevels(caps);
   if (!levels.includes(requested)) {
     const rejected = caps?.rejectedLevels.includes(requested);

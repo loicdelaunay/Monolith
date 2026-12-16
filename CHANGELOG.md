@@ -2,6 +2,19 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Orientation immédiate** (Réglages › Chat › Pendant la génération, désactivée par défaut) : un message transmis pendant la génération (Alt+Entrée ou « Orienter » dans la file) interrompt tout de suite l'étape en cours au lieu d'attendre sa fin.
+  - Le texte en cours d'écriture s'arrête : ce qui a déjà été reçu est gardé, avec la mention « Interrompu pour prendre en compte votre orientation ».
+  - Un outil en cours s'arrête aussi : une commande est tuée, une attente d'autorisation ou de réponse est annulée, et les appels suivants du même tour ne sont pas lancés. Le résultat de l'outil indique au modèle qu'il a été interrompu.
+  - Le modèle répond ensuite à votre message. La délégation à des sous-agents n'est pas interrompue, pour ne pas perdre leur travail.
+- **Réflexion « Auto intelligent »** : nouveau niveau dans le sélecteur de modèle, proposé quand le modèle déclare au moins deux niveaux de réflexion.
+  - À chaque message, un modèle de décision choisit le niveau parmi ceux du modèle : bas pour une question simple, élevé pour une tâche difficile (débogage, conception, analyse, code important).
+  - Le modèle de décision se règle dans Réglages › Chat : n'importe quelle connexion, modèles locaux compris, ou par défaut le modèle de la conversation. Sa requête est courte, faite avec sa réflexion la plus légère, et comptée à part (« Choix de la réflexion »).
+  - Sans réponse exploitable dans les 20 secondes, des règles simples décident : longueur, code, pièces jointes, mots de tâches exigeantes, mode Agent.
+  - Le niveau retenu s'affiche sous la réponse, et l'infobulle indique qui l'a choisi et pourquoi.
+  - Changer de niveau fait relire la conversation hors cache chez certains fournisseurs (Claude) : le modèle de décision en est informé, et les règles gardent le niveau précédent s'il n'y a qu'un cran d'écart.
+
 ## 3.0.0-alpha.46 — 2026-12-15
 
 - **Skill « Lire les images et vidéos »** (activé par défaut, mode Agent, interface de bureau) : les modèles avec vision regardent directement un fichier image ou vidéo des ressources, ou une image de la conversation, sans ouvrir un navigateur pour faire une capture.

@@ -7,6 +7,7 @@ import {
   APP_VERSION,
   HarnessError,
   translate,
+  selectableLevels,
   type Conversation,
   type GenerationState,
   type HarnessClient,
@@ -604,7 +605,7 @@ export function App({ client, locale, dataDir, changelog }: Props) {
         const conv = needConversation();
         const e = effective(conv);
         const caps = e.provider?.models.find((m) => m.id === e.model)?.capabilities;
-        const levels: ReasoningLevel[] = ['auto', ...(caps?.reasoningLevels ?? []).filter((l) => !caps?.rejectedLevels.includes(l))];
+        const levels: ReasoningLevel[] = selectableLevels(caps);
         if (!arg) return note(`${t('chat.reasoning')} : ${t(`reasoningLevels.${conv.reasoningLevel}`)} — ${t('cli.levels')} ${levels.join(', ')}${levels.length === 1 ? `\n${t('chat.reasoningOnlyAuto')}` : ''}`);
         if (!levels.includes(arg as ReasoningLevel)) return note(`${t('cli.levels')} ${levels.join(', ')}`, 'error');
         await client.call('conversations.update', { id: conv.id, patch: { reasoningLevel: arg as ReasoningLevel } });

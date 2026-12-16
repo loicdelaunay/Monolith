@@ -52,6 +52,14 @@ export interface Settings {
     /** Connexion et modèle dédiés au nommage ; null : ceux de la conversation. */
     namingProviderId: Id | null;
     namingModel: string | null;
+    /**
+     * Orientation immédiate : un message transmis pendant la génération interrompt tout de suite l'étape en
+     * cours (texte, outil) ; sinon il attend la fin de l'étape (frontière contrôlée).
+     */
+    immediateSteering: boolean;
+    /** « Auto intelligent » : connexion et modèle qui choisissent le niveau de réflexion ; null : ceux de la conversation. */
+    smartReasoningProviderId: Id | null;
+    smartReasoningModel: string | null;
     /** Compactage automatique avant envoi lorsque le contexte dépasse le seuil. */
     autoCompact: boolean;
     /** Seuil en pourcentage de la fenêtre de contexte (moins la réserve de sortie). */
@@ -274,6 +282,9 @@ export const DEFAULT_SETTINGS: Settings = {
     autoNaming: true,
     namingProviderId: null,
     namingModel: null,
+    immediateSteering: false,
+    smartReasoningProviderId: null,
+    smartReasoningModel: null,
     autoCompact: true,
     compactThreshold: 80,
     compactKeepTurns: 4,

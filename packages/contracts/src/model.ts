@@ -88,7 +88,11 @@ export interface ConversationBudget {
   timeoutSec: number | null;
 }
 
-export type ReasoningLevel = 'auto' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'on';
+/**
+ * `auto` : rien n'est envoyé (réglage du fournisseur). `smart` : « Auto intelligent », un modèle de décision
+ * choisit à chaque message un des niveaux déclarés du modèle.
+ */
+export type ReasoningLevel = 'auto' | 'smart' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'on';
 
 /**
  * Niveaux de réflexion du moins élevé au plus élevé : ordre de tous les sélecteurs. « Activée » (sans
@@ -96,10 +100,19 @@ export type ReasoningLevel = 'auto' | 'none' | 'minimal' | 'low' | 'medium' | 'h
  */
 export const REASONING_ORDER: ReasoningLevel[] = ['none', 'on', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
-/** Niveaux triés du moins élevé au plus élevé, sans doublon ni valeur inconnue (« Auto » en tête s'il y figure). */
+/** Niveaux triés du moins élevé au plus élevé, sans doublon ni valeur inconnue (« Auto » puis « Auto intelligent » en tête). */
 export function sortLevels(levels: readonly ReasoningLevel[]): ReasoningLevel[] {
   const set = new Set(levels);
-  return [...(set.has('auto') ? (['auto'] as ReasoningLevel[]) : []), ...REASONING_ORDER.filter((l) => set.has(l))];
+  return [...(['auto', 'smart'] as ReasoningLevel[]).filter((l) => set.has(l)), ...REASONING_ORDER.filter((l) => set.has(l))];
+}
+
+/**
+ * Niveaux proposés dans les sélecteurs pour un modèle : Auto, « Auto intelligent » (s'il y a un choix à
+ * faire, au moins deux niveaux déclarés), puis les niveaux déclarés non refusés, triés.
+ */
+export function selectableLevels(caps: { reasoningLevels: ReasoningLevel[]; rejectedLevels: ReasoningLevel[] } | null | undefined): ReasoningLevel[] {
+  const declared = (caps?.reasoningLevels ?? []).filter((l) => !caps?.rejectedLevels.includes(l) && l !== 'auto' && l !== 'smart');
+  return sortLevels(['auto', ...(declared.length >= 2 ? (['smart'] as ReasoningLevel[]) : []), ...declared]);
 }
 
 /**
@@ -164,6 +177,8 @@ export interface ReasoningResolution {
   parameter: string | null;
   /** Raison d'un repli (niveau non déclaré, refusé par le fournisseur…). */
   fallback: string | null;
+  /** « Auto intelligent » : niveau choisi pour ce message, par qui et pourquoi. */
+  decided?: { level: ReasoningLevel; by: 'model' | 'rules'; model: string | null; reason: string | null } | null;
 }
 
 export interface GenerationSnapshot {
@@ -391,7 +406,7 @@ export interface CatalogModel {
 
 export interface UsageRecord {
   id: Id;
-  kind: 'chat' | 'naming' | 'compaction' | 'memory' | 'vision' | 'subagent' | 'benchmark' | 'tool' | 'validation' | 'test' | 'other';
+  kind: 'chat' | 'naming' | 'compaction' | 'memory' | 'vision' | 'subagent' | 'benchmark' | 'tool' | 'validation' | 'reasoning' | 'test' | 'other';
   conversationId: Id | null;
   projectId: Id | null;
   providerId: Id | null;

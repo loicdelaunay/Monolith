@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@monolith/contracts';
 import { computed, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ProgressSpinner from 'primevue/progressspinner';
@@ -37,7 +38,10 @@ const reasoningInfo = computed(() => {
   if (!r || (r.requested === 'auto' && !r.fallback)) return null;
   const requested = t(`reasoningLevels.${r.requested}`);
   const sent = r.sent ? t(`reasoningLevels.${r.sent}`) : t('reasoningLevels.auto');
-  return { text: t('chat.reasoningSent', { requested, sent }), detail: [r.parameter ? t('chat.reasoningParameter', { parameter: r.parameter }) : null, r.fallback ? t('chat.reasoningFallback', { reason: r.fallback }) : null].filter(Boolean).join(' · '), fallback: !!r.fallback };
+  // « Auto intelligent » : niveau choisi, par quel modèle (ou par les règles simples) et pourquoi.
+  const decider = r.decided?.model ? store.providers.flatMap((p) => p.models).find((m) => m.id === r.decided!.model) : null;
+  const decided = r.decided ? t('chat.reasoningDecided', { by: r.decided.by === 'model' ? (decider ? modelName(decider) : (r.decided.model ?? '')) : t('chat.reasoningRules'), reason: r.decided.reason ?? '—' }) : null;
+  return { text: t('chat.reasoningSent', { requested, sent }), detail: [decided, r.parameter ? t('chat.reasoningParameter', { parameter: r.parameter }) : null, r.fallback ? t('chat.reasoningFallback', { reason: r.fallback }) : null].filter(Boolean).join(' · '), fallback: !!r.fallback };
 });
 const hasVisible = computed(() => parts.value.some((p) => (p.type === 'text' && p.text.trim()) || p.type === 'tool' || (p.type === 'reasoning' && display.value !== 'none')));
 /** Statut minimal « Raisonnement… » : réflexion en cours et affichage réglé sur Aucun, ou rien encore reçu. */

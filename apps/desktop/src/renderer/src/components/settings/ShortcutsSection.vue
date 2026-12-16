@@ -61,7 +61,7 @@ function setMode(i: ShortcutItem, v: string | null) {
   i.mode = v === null ? null : v === 'chat' ? 'chat' : 'agent';
   i.agentMode = v === 'plan' || v === 'propose' || v === 'execute' ? v : null;
 }
-const LEVELS: ReasoningLevel[] = ['auto', ...REASONING_ORDER];
+const LEVELS: ReasoningLevel[] = ['auto', 'smart', ...REASONING_ORDER];
 const reasoningOptions = computed(() => [{ label: t('settings.shortcutsSettings.unchanged'), value: null }, ...LEVELS.map((l) => ({ label: t(`reasoningLevels.${l}`), value: l }))]);
 </script>
 

@@ -28,6 +28,17 @@ function setNamingProvider(id: number | null) {
   const p = store.providers.find((x) => x.id === id);
   props.draft.chat.namingModel = p?.models.find((m) => m.enabled)?.id ?? null;
 }
+// Modèle de décision de « Auto intelligent » : connexion du poste (fournisseur ou modèle local) ou celui de la conversation.
+const smartProviderOptions = computed(() => store.providers.filter((p) => p.kind !== 'acp').map((p) => ({ label: p.name, value: p.id })));
+const smartModelOptions = computed(() => {
+  const p = store.providers.find((x) => x.id === props.draft.chat.smartReasoningProviderId);
+  return (p?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id }));
+});
+function setSmartProvider(id: number | null) {
+  props.draft.chat.smartReasoningProviderId = id;
+  const p = store.providers.find((x) => x.id === id);
+  props.draft.chat.smartReasoningModel = p?.models.find((m) => m.enabled)?.id ?? null;
+}
 const modelOptions = computed(() => {
   const p = store.providers.find((x) => x.id === props.draft.chat.defaultProviderId);
   return (p?.models ?? []).filter((m) => m.enabled).map((m) => ({ label: modelName(m), value: m.id }));
@@ -119,6 +130,25 @@ function setProvider(id: number | null) {
     <div class="mh-row wrap">
       <Select :model-value="draft.chat.namingProviderId" :options="providerOptions" option-label="label" option-value="value" show-clear :placeholder="t('settings.chat.namingSame')" :aria-label="t('chat.provider')" class="sel" @update:model-value="setNamingProvider" />
       <Select v-model="draft.chat.namingModel" :options="namingModelOptions" option-label="label" option-value="value" filter :placeholder="t('chat.chooseModel')" :aria-label="t('chat.model')" :disabled="!draft.chat.namingProviderId" class="sel" />
+    </div>
+  </div>
+
+  <h3 class="mh-section-title">{{ t('settings.chat.steeringTitle') }}</h3>
+  <div class="mh-switch-row">
+    <div>
+      <label for="immediate-steer">{{ t('settings.chat.immediateSteering') }}</label>
+      <p class="mh-hint">{{ t('settings.chat.immediateSteeringHint') }}</p>
+    </div>
+    <ToggleSwitch input-id="immediate-steer" v-model="draft.chat.immediateSteering" />
+  </div>
+
+  <h3 class="mh-section-title">{{ t('settings.chat.smartReasoning') }}</h3>
+  <p class="mh-hint">{{ t('settings.chat.smartReasoningHint') }}</p>
+  <div class="mh-field top-gap">
+    <span class="mh-label">{{ t('settings.chat.smartReasoningModel') }}</span>
+    <div class="mh-row wrap">
+      <Select :model-value="draft.chat.smartReasoningProviderId" :options="smartProviderOptions" option-label="label" option-value="value" show-clear :placeholder="t('settings.chat.smartReasoningSame')" :aria-label="t('chat.provider')" class="sel" @update:model-value="setSmartProvider" />
+      <Select v-model="draft.chat.smartReasoningModel" :options="smartModelOptions" option-label="label" option-value="value" filter :placeholder="t('chat.chooseModel')" :aria-label="t('chat.model')" :disabled="!draft.chat.smartReasoningProviderId" class="sel" />
     </div>
   </div>
 

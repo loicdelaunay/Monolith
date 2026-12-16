@@ -18,7 +18,7 @@ import Button from 'primevue/button';
 import Popover from 'primevue/popover';
 import Menu from 'primevue/menu';
 import { useToast } from 'primevue/usetoast';
-import { ATTACHMENT_LIMITS, REASONING_ORDER, sortLevels, type AttachmentRef, type Conversation, type ContextUsage, type ConversationPatch, type ReasoningLevel, type CustomSkill, type SkillInfo } from '@monolith/contracts';
+import { ATTACHMENT_LIMITS, REASONING_ORDER, selectableLevels, type AttachmentRef, type Conversation, type ContextUsage, type ConversationPatch, type ReasoningLevel, type CustomSkill, type SkillInfo } from '@monolith/contracts';
 import { api, errorCode, errorMessage, host } from '../api.ts';
 import { messagesOf, openConversation, store } from '../stores/app.ts';
 import { attachPaths, uploadFiles, formatSize } from '../lib/attachments.ts';
@@ -227,8 +227,8 @@ const EFFORTS: ReasoningLevel[] = ['auto', ...REASONING_ORDER.filter((l) => l !=
 const effortLevels = computed<ReasoningLevel[]>(() => {
   const provider = store.providers.find((p) => p.id === props.conversation.providerId);
   const caps = provider?.models.find((m) => m.id === props.conversation.model)?.capabilities;
-  const known = (caps?.reasoningLevels ?? []).filter((l) => !caps?.rejectedLevels.includes(l));
-  return known.length ? sortLevels(['auto', ...known]) : EFFORTS;
+  const known = selectableLevels(caps);
+  return known.length > 1 ? known : EFFORTS;
 });
 // Skills intégrés (Terminal, Navigateur, Web…) et personnalisés : /skill-<id> les impose dans la conversation.
 const customSkills = ref<CustomSkill[]>([]);
@@ -490,7 +490,7 @@ defineExpose({ focus: () => textarea.value?.focus() });
         :value="text"
         class="input"
         rows="1"
-        :placeholder="generating ? t('composer.placeholderBusy') : parentOf ? t('composer.placeholderSubagent') : t('chat.placeholder')"
+        :placeholder="generating ? (store.settings?.chat.immediateSteering ? t('composer.placeholderBusyImmediate') : t('composer.placeholderBusy')) : parentOf ? t('composer.placeholderSubagent') : t('chat.placeholder')"
         :aria-label="t('chat.placeholder')"
         spellcheck="true"
         @input="onInput"

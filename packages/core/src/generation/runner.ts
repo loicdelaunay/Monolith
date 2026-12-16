@@ -5,6 +5,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   HarnessError,
   type AttachmentRef,
+  type ReasoningLevel,
+  type ReasoningResolution,
   type Compaction,
   type ContextUsage,
   type ContextDetail,
@@ -62,7 +64,7 @@ import { redact } from '../security/redact.ts';
 import { decideRetry } from './retry.ts';
 import { isDraftTool, ToolDrafts } from './tool-drafts.ts';
 import { buildHistory, buildSystemPrompt, CANVAS_MODE, compactionCut, compactionLimit, countImages, DEFAULT_MAX_IMAGES, estimateRequestTokens, imageLimitRejection, INTERACTIVE_BLOCKS, plainText, transcriptText, visibleOutput } from './prompt.ts';
-import { isReasoningRejection, lightestLevel, planReasoning, transportFor } from './reasoning.ts';
+import { availableLevels, isReasoningRejection, lightestLevel, planReasoning, transportFor } from './reasoning.ts';
 import { estimateTokens, sleep } from '../util.ts';
 
 const MAX_INPUT = 1_000_000;
@@ -82,6 +84,8 @@ interface Job {
   state: GenerationState;
   done: Promise<void>;
   final: MessageStatus;
+  /** Orientation immédiate : interrompt l'étape en cours (flux du modèle, outil interruptible). */
+  steerNow?: () => void;
 }
 
 /** Configuration figée d'une génération (instantané) et accès au fournisseur. */
@@ -223,6 +227,7 @@ export class GenerationRunner {
       if (mode === 'send') throw new HarnessError('busy', 'Une génération est déjà en cours dans cette conversation');
       const item = this.deps.queue.add(conversationId, mode === 'steer' ? 'steer' : 'queue', text, attachments);
       this.deps.conversations.saveDraft(conversationId, '', []);
+      if (mode === 'steer') this.steerNow(conversationId);
       return { status: mode === 'steer' ? 'steered' : 'queued', queuedId: item.id };
     }
     return this.start(conversationId, [{ text, attachments, origin: 'direct' }], true);
@@ -247,11 +252,22 @@ export class GenerationRunner {
     if (item.kind === 'steer') return;
     if (this.active.has(item.conversationId) || this.starting.has(item.conversationId)) {
       this.deps.queue.setKind(id, 'steer');
+      this.steerNow(item.conversationId);
       return;
     }
     const others = this.deps.queue.list(item.conversationId).filter((i) => i.kind === 'queue' && i.id !== id).map((i) => i.id);
     this.deps.queue.reorder(item.conversationId, [id, ...others]);
     await this.sendNext(item.conversationId);
+  }
+
+  /**
+   * Orientation immédiate (Réglages › Chat) : la génération en cours s'interrompt tout de suite (texte en
+   * cours, outil en attente ou en cours d'exécution) au lieu d'attendre la fin de l'étape ; le message est
+   * ensuite traité comme une orientation ordinaire. Sans l'option, il attend la prochaine frontière.
+   */
+  private steerNow(conversationId: Id): void {
+    if (!this.deps.settings.get().chat.immediateSteering) return;
+    this.active.get(conversationId)?.steerNow?.();
   }
 
   cancel(conversationId: Id): boolean {
@@ -399,6 +415,7 @@ export class GenerationRunner {
     let assistantId = firstAssistantId;
     for (;;) {
       await this.maybeAutoCompact(job, ctx, assistantId);
+      if (ctx.snapshot.reasoningLevel === 'smart') await this.decideReasoning(job, ctx, assistantId);
       const status = await this.runTurn(job, ctx, assistantId);
       if (status !== 'complete') {
         queue.demoteSteers(job.conversationId);
@@ -810,7 +827,26 @@ export class GenerationRunner {
     let droppedNoticeShown = false;
     let limitedNoticeShown = false;
 
+    /** Orientation immédiate reçue pendant ce tour : l'étape en cours s'arrête, le tour se termine. */
+    let steered = false;
+    let roundAbort: AbortController | null = null;
+    let toolAbort: AbortController | null = null;
+    const steerAbort = () => new HarnessError('cancelled', 'Orientation de l’utilisateur');
+    job.steerNow = () => {
+      steered = true;
+      roundAbort?.abort(steerAbort());
+      toolAbort?.abort(steerAbort());
+    };
+    const steeredNotice = () => notice('info', 'steered', 'Interrompu pour prendre en compte votre orientation.');
+
     rounds: for (let round = 0; ; round++) {
+      if (steered) {
+        steeredNotice();
+        break;
+      }
+      roundAbort = new AbortController();
+      const roundSignal = AbortSignal.any([signal, roundAbort.signal]);
+      let interrupted = false;
       const built = this.buildRequest(ctx, messageId, parts);
       let request = ctx.provider.kind === 'acp' || ctx.provider.kind === 'composite' ? { ...built.request, context: this.adapterContext(job, ctx, messageId) } : built.request;
       lastRequest = request;
@@ -838,7 +874,7 @@ export class GenerationRunner {
         job.state.attempt = attempt;
         clearDrafts();
         try {
-          for await (const ev of ctx.adapter.stream(ctx.conn, request, signal)) {
+          for await (const ev of ctx.adapter.stream(ctx.conn, request, roundSignal)) {
             switch (ev.type) {
               case 'text':
               case 'reasoning':
@@ -873,6 +909,12 @@ export class GenerationRunner {
         } catch (e) {
           // Une action externe (agent ACP, spécialiste) a pu avoir un effet : jamais de nouvelle tentative.
           const outputStarted = parts.slice(roundStart).some((p) => p.type === 'text' || p.type === 'reasoning' || p.type === 'tool');
+          // Orientation immédiate : le texte déjà reçu est gardé, le tour s'arrête sans erreur.
+          if (steered && !signal.aborted) {
+            interrupted = true;
+            roundStatus = 'incomplete';
+            break;
+          }
           if (signal.aborted || (e instanceof HarnessError && e.code === 'cancelled')) {
             status = 'cancelled';
             roundStatus = 'cancelled';
@@ -945,8 +987,13 @@ export class GenerationRunner {
             Object.assign(job.state, { status: 'retrying', retryReason: decision.reason, retryInMs: decision.delayMs });
             events.emit('generation.state', { ...job.state });
             try {
-              await sleep(decision.delayMs, signal);
+              await sleep(decision.delayMs, roundSignal);
             } catch {
+              if (steered && !signal.aborted) {
+                interrupted = true;
+                roundStatus = 'incomplete';
+                break;
+              }
               status = 'cancelled';
               roundStatus = 'cancelled';
               break;
@@ -1004,14 +1051,25 @@ export class GenerationRunner {
       totals.reasoning += roundUsage.reasoningTokens ?? 0;
       totals.estimated ||= roundUsage.estimated;
       lastFinish = finish;
+      roundAbort = null;
 
       if (status !== 'complete') break;
+      // Orientation immédiate pendant le flux : appels d'outils annoncés mais non exécutés, abandonnés.
+      if (interrupted || steered) {
+        steeredNotice();
+        break;
+      }
       if (calls.length === 0) break;
 
       // Exécution des appels, dans l'ordre, chacun soumis au mode et aux autorisations.
       for (const call of calls) {
+        // Orientation immédiate : les appels suivants ne sont pas lancés.
+        if (steered) break;
         const index = parts.length;
-        const outcome = await this.executeTool(job, ctx, messageId, call, (record) => setPart(index, { type: 'tool', call: record }), round);
+        // Outil interruptible par une orientation immédiate : tous, sauf la délégation (travail des sous-agents gardé).
+        toolAbort = call.name === 'delegate_tasks' ? null : new AbortController();
+        const outcome = await this.executeTool(job, ctx, messageId, call, (record) => setPart(index, { type: 'tool', call: record }), round, toolAbort?.signal);
+        toolAbort = null;
         if (outcome === 'stop' || signal.aborted) {
           status = 'cancelled';
           if (outcome === 'stop') notice('warning', 'loop_stopped', 'Travail arrêté par l’utilisateur après une détection de boucle.');
@@ -1033,12 +1091,17 @@ export class GenerationRunner {
         notice('warning', 'max_tool_rounds', `Limite de ${ctx.settings.agent.maxToolRounds} tours d’outils atteinte : réponse arrêtée. Relancez pour poursuivre.`);
         break;
       }
+      if (steered) {
+        steeredNotice();
+        break;
+      }
       // Frontière contrôlée : une instruction transmise pendant ce tour interrompt la boucle ici.
       if (queue.list(job.conversationId).some((i) => i.kind === 'steer')) break;
       Object.assign(job.state, { status: 'running', attempt: 1 });
     }
 
-    if (status === 'complete') {
+    // Tour interrompu par une orientation : réponse partielle voulue, ni avertissement ni erreur de contenu vide.
+    if (status === 'complete' && !steered) {
       const hasText = parts.some((p) => p.type === 'text' && p.text.trim());
       const hasTools = parts.some((p) => p.type === 'tool');
       if (lastFinish?.reason === 'length') notice('warning', 'max_tokens', 'Réponse tronquée : la limite de sortie du modèle a été atteinte.');
@@ -1093,9 +1156,11 @@ export class GenerationRunner {
    * Un appel d'outil : mode, skill, détection de boucle, autorisation, puis exécution. Le résultat
    * renvoyé au modèle est toujours fidèle (refus, erreur, annulation sont dits comme tels).
    */
-  private async executeTool(job: Job, ctx: JobContext, messageId: Id, call: ToolCallRequest, update: (r: ToolCallRecord) => void, round = 0): Promise<'ok' | 'stop'> {
+  private async executeTool(job: Job, ctx: JobContext, messageId: Id, call: ToolCallRequest, update: (r: ToolCallRecord) => void, round = 0, interrupt?: AbortSignal): Promise<'ok' | 'stop'> {
     const { permissions, proposals, questions, loopGate, events, terminals } = this.deps;
-    const signal = job.controller.signal;
+    // Orientation immédiate : l'outil (attente d'autorisation, question, exécution) s'arrête aussi.
+    const signal = interrupt ? AbortSignal.any([job.controller.signal, interrupt]) : job.controller.signal;
+    const steered = () => !!interrupt?.aborted && !job.controller.signal.aborted;
     const nowIso = () => new Date().toISOString();
     const record: ToolCallRecord = { id: call.id, name: call.name, family: 'inconnu', effects: [], arguments: call.arguments, target: null, status: 'pending', result: null, display: null, permission: null, startedAt: nowIso(), finishedAt: null, round, ...(call.meta ? { meta: call.meta } : {}) };
     const end = (patch: Partial<ToolCallRecord>) => {
@@ -1219,6 +1284,10 @@ export class GenerationRunner {
     }
     permissions.log(job.conversationId, def.name, target.label, permission);
     record.permission = permission;
+    if (steered()) {
+      end({ status: 'cancelled', result: 'Annulé avant exécution : l’utilisateur a transmis une nouvelle instruction.' });
+      return 'ok';
+    }
     if (permission.decision === 'deny') {
       end({ status: signal.aborted ? 'cancelled' : 'denied', result: `Refusé : ${permission.reason} Ne tentez pas d’obtenir le même effet par un autre outil ; demandez à l’utilisateur si nécessaire.` });
       return 'ok';
@@ -1228,9 +1297,11 @@ export class GenerationRunner {
     update({ ...record });
     try {
       const r = await def.execute(args, toolCtx);
-      end({ status: signal.aborted ? 'cancelled' : (r.status ?? 'done'), result: r.result, display: r.display ?? record.display });
+      if (steered()) end({ status: 'interrupted', result: `Interrompu : l’utilisateur a transmis une nouvelle instruction. Résultat partiel :\n${r.result}`, display: r.display ?? record.display });
+      else end({ status: signal.aborted ? 'cancelled' : (r.status ?? 'done'), result: r.result, display: r.display ?? record.display });
     } catch (e) {
-      if (signal.aborted) end({ status: 'interrupted', result: 'Annulé pendant l’exécution : l’effet est incertain.' });
+      if (steered()) end({ status: 'interrupted', result: 'Interrompu pendant l’exécution : l’utilisateur a transmis une nouvelle instruction ; l’effet est incertain.' });
+      else if (signal.aborted) end({ status: 'interrupted', result: 'Annulé pendant l’exécution : l’effet est incertain.' });
       else end({ status: 'error', result: `Erreur : ${(e as Error).message}` });
     }
     return 'ok';
@@ -1432,6 +1503,101 @@ export class GenerationRunner {
     this.lastChat.delete(conversationId);
     this.lastChat.set(conversationId, { at: Date.now(), prefix: prefixPrint(request), input, cached });
     if (this.lastChat.size > 200) this.lastChat.delete(this.lastChat.keys().next().value!);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Réflexion « Auto intelligent »
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Choisit le niveau de réflexion de ce tour parmi ceux déclarés pour le modèle : modèle de décision
+   * (Réglages › Chat, sinon celui de la conversation), puis règles simples s'il ne répond pas. Le niveau
+   * retenu et sa raison sont enregistrés avec la réponse.
+   */
+  private async decideReasoning(job: Job, ctx: JobContext, messageId: Id): Promise<void> {
+    const levels = availableLevels(ctx.caps);
+    const resolve = (resolution: ReasoningResolution, body: Record<string, unknown>) => {
+      ctx.reasoningBody = body;
+      ctx.snapshot = { ...ctx.snapshot, reasoning: resolution };
+      try {
+        this.deps.messages.saveSnapshot(messageId, ctx.snapshot);
+      } catch {
+        /* conversation supprimée */
+      }
+    };
+    if (levels.length < 2) {
+      resolve({ requested: 'smart', sent: null, parameter: null, fallback: 'niveaux de réflexion du modèle inconnus : Auto', decided: null }, {});
+      return;
+    }
+    const list = this.deps.messages.list(job.conversationId).filter((m) => m.id !== messageId && m.status !== 'streaming');
+    const lastUser = list.findLastIndex((m) => m.role === 'user');
+    // Message(s) de l'utilisateur de ce tour (orientations comprises) et réponse précédente.
+    const firstOfTurn = list.findLastIndex((m, i) => i <= lastUser && m.role !== 'user') + 1;
+    const userText = list.slice(firstOfTurn, lastUser + 1).map((m) => transcriptText(m)).join('\n\n').trim();
+    const attachments = list.slice(firstOfTurn, lastUser + 1).flatMap((m) => m.parts.filter((p) => p.type === 'attachment')).length;
+    const previous = [...list.slice(0, firstOfTurn)].reverse().find((m) => m.role === 'assistant');
+    const prevLevel = previous?.snapshot?.reasoning?.decided?.level ?? null;
+    const decision =
+      (await this.modelDecision(ctx, levels, { userText, attachments, previous: previous ? transcriptText(previous) : '', prevLevel }, job.controller.signal).catch((e: unknown) => {
+        this.deps.logger.info('reasoning', 'Décision par le modèle impossible : règles simples', { error: (e as Error).message });
+        return null;
+      })) ?? rulesDecision(levels, userText, attachments, ctx.snapshot.mode === 'agent', prevLevel);
+    try {
+      const plan = planReasoning(decision.level, ctx.caps, transportFor(ctx.provider.preset));
+      resolve({ ...plan.resolution, requested: 'smart', decided: decision }, plan.body);
+    } catch (e) {
+      resolve({ requested: 'smart', sent: null, parameter: null, fallback: (e as Error).message, decided: decision }, {});
+    }
+  }
+
+  /** Décision par le modèle choisi : réponse JSON `{ level, reason }`, niveau parmi ceux proposés. Null si inexploitable. */
+  private async modelDecision(
+    ctx: JobContext,
+    levels: ReasoningLevel[],
+    input: { userText: string; attachments: number; previous: string; prevLevel: ReasoningLevel | null },
+    signal: AbortSignal,
+  ): Promise<NonNullable<ReasoningResolution['decided']> | null> {
+    const s = ctx.settings.chat;
+    if (signal.aborted) return null;
+    let target: Pick<JobContext, 'adapter' | 'conn' | 'provider'> = ctx;
+    let model = ctx.snapshot.model;
+    if (s.smartReasoningProviderId !== null && s.smartReasoningModel) {
+      target = await this.deps.providers.connection(s.smartReasoningProviderId);
+      model = s.smartReasoningModel;
+    }
+    // Un agent externe ne sert pas aux requêtes auxiliaires.
+    if (target.provider.kind === 'acp') return null;
+    const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
+    const request: ChatRequest = {
+      model,
+      messages: [
+        {
+          role: 'system',
+          content: [
+            'Tu choisis le niveau de réflexion d’un assistant pour le message ci-dessous : le plus bas qui suffit pour bien répondre, plus élevé pour les tâches difficiles (raisonnement en plusieurs étapes, débogage, conception, mathématiques, code important, analyse longue), bas pour une question simple, une conversation ou une reformulation.',
+            `Niveaux possibles, du plus bas au plus élevé : ${levels.join(', ')}${levels.includes('none') ? ' (none : sans réflexion)' : ''}.`,
+            input.prevLevel ? `Niveau du message précédent : ${input.prevLevel}. Changer de niveau fait relire la conversation hors cache chez certains fournisseurs : ne le change que si la demande le justifie nettement.` : '',
+            'Réponds uniquement par un objet JSON : {"level": "<niveau>", "reason": "<raison courte, en français>"}.',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+        {
+          role: 'user',
+          content: `Mode : ${ctx.snapshot.mode === 'agent' ? `agent (${ctx.snapshot.agentMode}, ${ctx.tools.length} outils)` : 'chat'}${input.attachments ? ` ; ${input.attachments} pièce(s) jointe(s)` : ''}.\n${input.previous ? `Réponse précédente de l’assistant (extrait) :\n${clip(input.previous, 600)}\n\n` : ''}Message à traiter :\n${clip(input.userText || '(pièces jointes seulement)', 4000)}`,
+        },
+      ],
+      ...this.lightReasoning(target, model),
+      temperature: null,
+      maxOutputTokens: null,
+    };
+    const raw = await this.collect(target, request, 'reasoning', ctx.conversation, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
+    const json = /\{[\s\S]*\}/.exec(raw)?.[0];
+    if (!json) return null;
+    const parsed = JSON.parse(json) as { level?: unknown; reason?: unknown };
+    const level = typeof parsed.level === 'string' ? (parsed.level.trim().toLowerCase() as ReasoningLevel) : null;
+    if (!level || !levels.includes(level)) return null;
+    return { level, by: 'model', model, reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 200) || null : null };
   }
 
   // ---------------------------------------------------------------------------
@@ -1691,6 +1857,27 @@ export class GenerationRunner {
     };
     return (await this.collect(ctx, request, 'compaction', conversation, signal)).trim();
   }
+}
+
+/**
+ * « Auto intelligent » sans modèle de décision : longueur, code, pièces jointes, mots de tâches exigeantes
+ * et mode Agent donnent une difficulté entre 0 et 1, traduite en un niveau déclaré. Près du niveau
+ * précédent, celui-ci est gardé (un changement fait relire la conversation hors cache chez certains fournisseurs).
+ */
+export function rulesDecision(levels: ReasoningLevel[], text: string, attachments: number, agent: boolean, previous: ReasoningLevel | null): NonNullable<ReasoningResolution['decided']> {
+  const t = text.toLowerCase();
+  const hard = /(débog|debug|bug|erreur|stack|trace|architect|concep|refactor|optimis|algorithm|preuve|démontr|prove|analys|migr|sécurit|security|performance|plan |étapes|step by step|pourquoi|why|compare|test)/.test(t);
+  const code = /```|\b(function|class|def|import|const|select|where)\b|[{};]\s*$/m.test(text);
+  const trivial = text.trim().length < 40 && !code && !hard && /^(merci|ok|oui|non|super|parfait|thanks|yes|no|bonjour|salut|hello|d'accord|cool)/.test(t.trim());
+  let score = Math.min(1, text.length / 3000) * 0.35 + (hard ? 0.35 : 0) + (code ? 0.2 : 0) + (attachments ? 0.1 : 0) + (agent ? 0.15 : 0);
+  if (trivial) score = 0;
+  const graded = levels.filter((l) => l !== 'none');
+  let level: ReasoningLevel;
+  if (trivial && levels.includes('none')) level = 'none';
+  else level = graded[Math.min(graded.length - 1, Math.round(Math.min(1, score) * (graded.length - 1)))] ?? levels[0]!;
+  // Hystérésis : un écart d'un seul cran ne justifie pas de changer.
+  if (previous && levels.includes(previous) && Math.abs(levels.indexOf(previous) - levels.indexOf(level)) <= 1) level = previous;
+  return { level, by: 'rules', model: null, reason: trivial ? 'message simple' : hard || code ? 'tâche exigeante (code, analyse ou débogage)' : 'demande courante' };
 }
 
 /** Empreinte de ce qui précède l'historique (modèle, outils, instructions, réflexion) : un changement invalide tout le cache. */

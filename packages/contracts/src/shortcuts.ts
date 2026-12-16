@@ -1,7 +1,7 @@
 import type { AgentMode, ConversationMode, ReasoningLevel } from './model.ts';
 import type { ShortcutItem } from './settings.ts';
 
-const REASONING: ReasoningLevel[] = ['auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on'];
+const REASONING: ReasoningLevel[] = ['auto', 'smart', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on'];
 
 /** Combinaison normalisée d'un évènement clavier (« Ctrl+Shift+K », « Alt+1 », « F5 »). */
 export function comboFromEvent(e: { key: string; code?: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }): string | null {
