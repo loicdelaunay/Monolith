@@ -176,6 +176,8 @@ function remove(p: Provider) {
             <span class="item-name">{{ p.name }}</span>
             <span class="item-sub">{{ presetName(p.preset) }} · {{ t('settings.providers.modelCount', { count: p.models.filter((m) => m.enabled).length }) }}</span>
           </div>
+          <Tag v-if="p.managed" :value="t('serverClient.managedProvider')" severity="info" class="tag" v-tooltip.top="t('serverClient.managedHint')" />
+          <Tag v-if="p.blocked" :value="t('serverClient.blocked')" severity="warn" class="tag" v-tooltip.top="p.blocked" />
           <Tag v-if="draft.chat.defaultProviderId === p.id" :value="t('settings.providers.isDefault')" severity="secondary" class="tag" />
           <i v-if="p.keyUnreadable" class="pi pi-exclamation-triangle warn" :aria-label="t('settings.providers.keyUnreadable')" />
         </li>

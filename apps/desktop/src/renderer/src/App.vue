@@ -2,6 +2,7 @@
 import FileContextMenu from './components/FileContextMenu.vue';
 import DiagramViewer from './components/DiagramViewer.vue';
 import SubagentGraph from './components/swarm/SubagentGraph.vue';
+import ServerNotices from './components/collab/ServerNotices.vue';
 import FirstUseDialog from './components/FirstUseDialog.vue';
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -205,6 +206,7 @@ onBeforeUnmount(() => {
     <PermissionDialog v-if="store.ready" />
     <LoopDialog v-if="store.ready" />
     <Toast position="bottom-right" />
+    <ServerNotices v-if="store.ready && !toolWindow && swarmWindow === null" />
     <ConfirmDialog />
     <FirstUseDialog />
     <FileContextMenu />

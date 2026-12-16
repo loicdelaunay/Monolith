@@ -16,6 +16,8 @@ export class SettingsService {
    * jamais enregistrés sur le poste (ils disparaissent avec la connexion).
    */
   enforce: ((s: Settings) => void) | null = null;
+  /** Retire d'une modification les valeurs imposées (la fenêtre de réglages renvoie tout, valeurs imposées comprises). */
+  protect: ((patch: SettingsPatch, stored: Settings) => void) | null = null;
 
   constructor(
     private readonly db: Database,
@@ -55,6 +57,8 @@ export class SettingsService {
   update(patch: SettingsPatch): Settings {
     if (!patch || typeof patch !== 'object') throw new HarnessError('invalid_argument', 'Patch de réglages invalide');
     const next = this.stored();
+    patch = structuredClone(patch);
+    this.protect?.(patch, next);
     const touched: SettingsSection[] = [];
     for (const [section, values] of Object.entries(patch) as [SettingsSection, Record<string, unknown>][]) {
       if (!(section in DEFAULT_SETTINGS) || !values || typeof values !== 'object') continue;

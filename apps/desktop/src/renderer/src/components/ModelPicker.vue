@@ -33,7 +33,8 @@ const pop = ref<InstanceType<typeof Popover> | null>(null);
 const browsing = ref<Id | null>(null);
 const query = ref('');
 const search = ref<HTMLInputElement | null>(null);
-const providers = computed(() => store.providers.filter((p) => p.enabled || p.id === effectiveProviderId.value));
+// Fournisseurs inutilisables selon la configuration du serveur Monolith : retirés du sélecteur.
+const providers = computed(() => store.providers.filter((p) => (p.enabled && !p.blocked) || p.id === effectiveProviderId.value));
 const shown = computed(() => providerById(browsing.value ?? effectiveProviderId.value));
 const models = computed(() => {
   const q = query.value.trim().toLowerCase();

@@ -1,5 +1,5 @@
 import { computed, reactive, shallowRef, triggerRef, type ShallowRef } from 'vue';
-import type { AppInfo, Compaction, Conversation, FileProposal, LoopReport, PermissionRequest, MessageTemplate, QueuedInput, GenerationState, Id, Message, MessageDelta, Project, Provider, ProviderPreset, Settings, UpdateState, ConversationAttention } from '@monolith/contracts';
+import type { AppInfo, Compaction, Conversation, FileProposal, LoopReport, PermissionRequest, MessageTemplate, QueuedInput, GenerationState, Id, Message, MessageAuthor, MessageDelta, Project, Provider, ProviderPreset, ServerStatus, Settings, UpdateState, ConversationAttention } from '@monolith/contracts';
 import { api, host } from '../api.ts';
 import type { RendererInfo } from '../../../shared/bridge.ts';
 
@@ -35,7 +35,23 @@ export const store = reactive({
   permissionRequests: [] as PermissionRequest[],
   loopReports: [] as LoopReport[],
   proposals: new Map<Id, FileProposal[]>(),
+  /** Connexion au serveur Monolith (configuration imposée, espace, propositions de partage). */
+  server: null as ServerStatus | null,
 });
+
+/** Message humain écrit sur ce poste (sans auteur, ou auteur = utilisateur connecté au serveur). */
+export function isMine(author: MessageAuthor | null | undefined): boolean {
+  return !author || author.id === store.server?.user?.id;
+}
+
+/** Réglage imposé par le serveur : skill (forcé activé ou désactivé) ou politique d'autorisation. */
+export function serverLock(key: string): boolean {
+  const policy = store.server?.configured ? store.server.policy : null;
+  if (!policy) return false;
+  if (key === 'permissions.policy') return policy.permissionPolicy?.mode === 'forced';
+  const state = policy.skills[key];
+  return state === 'forced-on' || state === 'forced-off';
+}
 
 /** Messages par conversation ouverte. `shallowRef` : on déclenche le rendu explicitement. */
 const messageCache = new Map<Id, ShallowRef<Message[]>>();
@@ -303,6 +319,7 @@ function wireEvents(): void {
   });
   api.on('log.error', (e) => store.engineErrors.push(e));
   api.on('updates.changed', (state) => (store.update = state));
+  api.on('server.changed', (status) => (store.server = status));
   api.on('permission.requested', (r) => store.permissionRequests.push(r));
   api.on('permission.resolved', ({ requestId }) => {
     store.permissionRequests = store.permissionRequests.filter((r) => r.requestId !== requestId);
@@ -337,6 +354,7 @@ export async function reloadAll(): Promise<void> {
   ]);
   store.permissionRequests = await api.call('permissions.pending');
   store.update = await api.call('updates.status').catch(() => null);
+  store.server = await api.call('server.status').catch(() => null);
   Object.assign(store, { info, settings, projects, providers, presets, templates });
   store.conversations = new Map(conversations.map((c) => [c.id, c]));
   store.generations = new Map(active.map((g) => [g.conversationId, g]));

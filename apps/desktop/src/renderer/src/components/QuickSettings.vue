@@ -7,7 +7,7 @@ import { useToast } from 'primevue/usetoast';
 import { DEFAULT_SETTINGS, PERMISSION_POLICIES, effectiveEmbeddings, effectiveValidator, type Conversation, type PermissionPolicy, type SettingsPatch, type SkillInfo } from '@monolith/contracts';
 import { askFirstUse } from '../lib/first-use.ts';
 import { api, errorMessage } from '../api.ts';
-import { store } from '../stores/app.ts';
+import { serverLock, store } from '../stores/app.ts';
 import { uiState } from '../ui-state.ts';
 
 const props = defineProps<{ conversation: Conversation }>();
@@ -133,8 +133,8 @@ const summary = computed(() => `${t('composer.quick.title')} — ${t(`modes.${mo
         <h4>{{ t('composer.quick.skills') }} <span class="mh-hint">{{ t('composer.quick.global') }}</span></h4>
         <ul>
           <li v-for="s in sortedSkills" :key="s.id" :class="{ off: !s.available }" :title="s.available ? undefined : s.unavailableReason">
-            <label :for="`qs-${s.id}`">{{ skillName(s.id) }}</label>
-            <ToggleSwitch :input-id="`qs-${s.id}`" :model-value="isOn(s.id)" :disabled="!s.available" @update:model-value="(v: boolean) => setSkill(s.id, v)" />
+            <label :for="`qs-${s.id}`">{{ skillName(s.id) }} <i v-if="serverLock(s.id)" v-tooltip.top="t('serverClient.locked')" class="pi pi-lock mh-lock" :aria-label="t('serverClient.locked')" /></label>
+            <ToggleSwitch :input-id="`qs-${s.id}`" :model-value="isOn(s.id)" :disabled="!s.available || serverLock(s.id)" @update:model-value="(v: boolean) => setSkill(s.id, v)" />
           </li>
           <li v-if="!skills.length" class="mh-hint">…</li>
         </ul>

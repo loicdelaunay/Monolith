@@ -276,3 +276,10 @@ select {
   color: var(--mh-text);
   font-weight: 600;
 }
+
+/* Réglage imposé par le serveur Monolith. */
+.mh-lock {
+  font-size: 11px;
+  color: var(--mh-muted);
+  margin-left: 4px;
+}

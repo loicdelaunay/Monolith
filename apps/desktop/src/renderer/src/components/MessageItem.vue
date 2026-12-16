@@ -4,7 +4,7 @@ import { computed, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ProgressSpinner from 'primevue/progressspinner';
 import type { AttachmentRef, Message, MessagePart } from '@monolith/contracts';
-import { messageVersions, store, toolDrafts } from '../stores/app.ts';
+import { isMine, messageVersions, store, toolDrafts } from '../stores/app.ts';
 import { formatDuration, formatTokens, throughput } from '../lib/format.ts';
 import MarkdownView from './MarkdownView.vue';
 import AttachmentChip from './AttachmentChip.vue';
@@ -15,6 +15,10 @@ import ActivityBody from './ActivityBody.vue';
 import ErrorBlock from './ErrorBlock.vue';
 
 const props = defineProps<{ message: Message; busy?: boolean }>();
+/** Conversation à plusieurs : message d'un autre participant (bulle à gauche, à son nom et à sa couleur). */
+const other = computed(() => props.message.role === 'user' && !isMine(props.message.author));
+const collab = computed(() => store.conversations.get(props.message.conversationId)?.collab ?? null);
+const initial = computed(() => (props.message.author?.name ?? '?').trim().slice(0, 1).toUpperCase());
 const emit = defineEmits<{ resume: []; fork: [] }>();
 const { t, te } = useI18n();
 
@@ -144,9 +148,10 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
 </script>
 
 <template>
-  <article class="msg" :class="message.role" :aria-label="message.role === 'user' ? t('chat.userMessage') : t('chat.assistantMessage')">
+  <article class="msg" :class="[message.role, { other }]" :aria-label="message.role === 'user' ? (other ? message.author!.name : t('chat.userMessage')) : t('chat.assistantMessage')">
     <template v-if="message.role === 'user'">
-      <div class="user-col">
+      <div class="user-col" :style="other ? { '--author': message.author!.color } : undefined">
+        <span v-if="other" class="author"><span class="author-avatar" aria-hidden="true">{{ initial }}</span>{{ message.author!.name }}</span>
         <span v-if="message.origin !== 'direct'" class="origin" :class="message.origin">
           <i class="pi" :class="message.origin === 'steer' ? 'pi-bolt' : 'pi-clock'" />
           {{ message.origin === 'steer' ? t('queue.originSteer') : t('queue.originQueue') }}
@@ -154,9 +159,9 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
         <div v-if="attachments.length" class="attachments">
           <AttachmentChip v-for="a in attachments" :key="a.id" :attachment="a" large />
         </div>
-        <div v-if="userText" class="bubble user-bubble">{{ userText }}</div>
+        <div v-if="userText" class="bubble user-bubble" :class="{ 'other-bubble': other }">{{ userText }}</div>
         <div class="user-actions">
-          <button type="button" class="mh-icon-btn act" :disabled="busy" :aria-label="t('actions.resumeHere')" v-tooltip.top="busy ? t('actions.resumeBusy') : t('actions.resumeHere')" @click="emit('resume')"><i class="pi pi-replay" /></button>
+          <button v-if="collab?.role !== 'participant'" type="button" class="mh-icon-btn act" :disabled="busy" :aria-label="t('actions.resumeHere')" v-tooltip.top="busy ? t('actions.resumeBusy') : t('actions.resumeHere')" @click="emit('resume')"><i class="pi pi-replay" /></button>
           <button type="button" class="mh-icon-btn act" :aria-label="t('actions.forkHere')" v-tooltip.top="t('actions.forkHere')" @click="emit('fork')"><i class="pi pi-clone" /></button>
           <button type="button" class="mh-icon-btn act" :aria-label="t('chat.copyMessage')" v-tooltip.top="copied ? t('common.copied') : t('chat.copyMessage')" @click="copy"><i class="pi" :class="copied ? 'pi-check' : 'pi-copy'" /></button>
         </div>
@@ -311,6 +316,36 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
 }
 .user-bubble {
   background: var(--mh-user-bubble);
+}
+/* Conversation à plusieurs : messages des autres participants à gauche, à leur couleur. */
+.msg.user.other {
+  justify-content: flex-start;
+}
+.msg.other .user-col {
+  align-items: flex-start;
+}
+.other-bubble {
+  background: color-mix(in srgb, var(--author) 13%, var(--mh-surface));
+  border: 1px solid color-mix(in srgb, var(--author) 30%, transparent);
+  border-radius: 16px 16px 16px 4px;
+}
+.author {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--author) 75%, var(--mh-text));
+}
+.author-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--author);
+  color: #fff;
+  font-size: 11px;
 }
 .assistant-body {
   background: var(--mh-assistant-bubble);

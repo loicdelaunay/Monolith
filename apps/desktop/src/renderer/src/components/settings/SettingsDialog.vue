@@ -30,6 +30,7 @@ import NotificationsSection from './NotificationsSection.vue';
 import SchedulerSection from './SchedulerSection.vue';
 import AdvancedSection from './AdvancedSection.vue';
 import LocalModelsSection from './LocalModelsSection.vue';
+import ServerSection from './ServerSection.vue';
 
 const { t, tm } = useI18n();
 const confirm = useConfirm();
@@ -51,7 +52,7 @@ const SECTIONS: { id: SettingsSectionId; icon: string; tranche?: string }[] = [
   { id: 'shortcuts', icon: 'pi-key' },
   { id: 'scheduler', icon: 'pi-clock' },
   { id: 'notifications', icon: 'pi-bell' },
-  { id: 'server', icon: 'pi-cloud', tranche: 'later' },
+  { id: 'server', icon: 'pi-cloud' },
   { id: 'advanced', icon: 'pi-microchip' },
   { id: 'reset', icon: 'pi-refresh' },
   { id: 'about', icon: 'pi-info-circle' },
@@ -75,7 +76,9 @@ function sectionText(id: SettingsSectionId): string {
           ? JSON.stringify(tm('loopSettings'))
           : id === 'agents'
             ? JSON.stringify(tm('agentsSettings'))
-            : '';
+            : id === 'server'
+              ? JSON.stringify(tm('serverClient'))
+              : '';
   return `${own} ${nested}`.toLowerCase();
 }
 const visibleSections = computed(() => {
@@ -213,6 +216,7 @@ function onVisible(v: boolean) {
         <SchedulerSection v-else-if="current.id === 'scheduler'" />
         <AdvancedSection v-else-if="current.id === 'advanced'" :draft="draft.value" />
         <LocalModelsSection v-else-if="current.id === 'local'" :draft="draft.value" />
+        <ServerSection v-else-if="current.id === 'server'" />
         <ResetSection v-else-if="current.id === 'reset'" />
         <AboutSection v-else-if="current.id === 'about'" :draft="draft.value" />
         <PlannedSection v-else :tranche="current.tranche ?? ''" />

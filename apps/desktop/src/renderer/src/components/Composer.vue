@@ -45,9 +45,13 @@ const expandedArea = ref<HTMLTextAreaElement | null>(null);
 const lines = computed(() => text.value.split('\n').length);
 const generating = computed(() => props.conversation.generating);
 const hasContent = computed(() => text.value.trim().length > 0 || attachments.value.length > 0);
-const canSend = computed(() => hasContent.value && !sending.value);
+/** Copie d'une conversation partagée par un autre poste : l'IA y répond depuis le poste du propriétaire. */
+const guest = computed(() => props.conversation.collab?.role === 'participant');
+const sharingEnded = computed(() => guest.value && !!props.conversation.collab?.ended);
+const canSend = computed(() => hasContent.value && !sending.value && !sharingEnded.value);
 /** Pourquoi le bouton d'envoi est grisé (infobulle) : null s'il est utilisable. */
 const blockedReason = computed(() => {
+  if (sharingEnded.value) return t('serverClient.collab.ended');
   if (sending.value) return props.conversation.mode === 'agent' ? t('composer.sendBlocked.sendingAgent') : t('composer.sendBlocked.sending');
   if (!hasContent.value) return t('composer.sendBlocked.empty');
   return null;
@@ -504,12 +508,12 @@ defineExpose({ focus: () => textarea.value?.focus() });
 
       <div class="toolbar">
         <div class="left">
-          <button ref="plusBtn" type="button" class="round-btn" :aria-label="t('composer.more')" aria-haspopup="menu" v-tooltip.top="t('composer.attachHint', { max: formatSize(ATTACHMENT_LIMITS.fileBytes), image: formatSize(ATTACHMENT_LIMITS.imageBytes) })" @click="plusMenu?.toggle($event)">
+          <button v-if="!guest" ref="plusBtn" type="button" class="round-btn" :aria-label="t('composer.more')" aria-haspopup="menu" v-tooltip.top="t('composer.attachHint', { max: formatSize(ATTACHMENT_LIMITS.fileBytes), image: formatSize(ATTACHMENT_LIMITS.imageBytes) })" @click="plusMenu?.toggle($event)">
             <i class="pi pi-plus" />
           </button>
           <Menu ref="plusMenu" :model="plusItems" popup />
           <input ref="fileInput" type="file" multiple hidden @change="onPick" />
-          <QuickSettings :conversation="conversation" />
+          <QuickSettings v-if="!guest" :conversation="conversation" />
         </div>
         <div class="right">
           <span class="meta">
@@ -517,7 +521,7 @@ defineExpose({ focus: () => textarea.value?.focus() });
               <i class="pi pi-gauge" />{{ t('chat.throughput', { value: speed.toFixed(speed < 10 ? 1 : 0) }) }}
             </button>
             <ContextRing v-if="showContext && context" :usage="context" @open="openAiInfo" />
-            <ModelPicker :conversation="conversation" />
+            <ModelPicker v-if="!guest" :conversation="conversation" />
           </span>
           <template v-if="generating">
             <!-- aria-disabled plutôt que disabled : l'infobulle explique pourquoi le bouton est grisé. -->

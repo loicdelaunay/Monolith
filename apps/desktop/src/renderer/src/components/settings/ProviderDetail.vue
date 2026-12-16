@@ -66,6 +66,8 @@ watch(
 
 const preset = computed(() => store.presets.find((p) => p.id === props.provider.preset));
 const kind = computed(() => props.provider.kind);
+/** Fournisseur partagé par le serveur Monolith : seuls les modèles (présence, alias) se règlent ici. */
+const managed = computed(() => !!props.provider.managed);
 const showBaseUrl = computed(() => !['acp', 'composite', 'opencode', 'local'].includes(kind.value));
 const showKey = computed(() => preset.value?.keyKind !== 'none' && !(kind.value === 'vertex' && form.google.auth === 'adc'));
 const jsonKey = computed(() => kind.value === 'vertex' && form.google.auth === 'service_account');
@@ -348,9 +350,11 @@ function removeModel(m: ProviderModel) {
         <div class="mh-hint">{{ preset?.name }}</div>
       </div>
       <a v-if="preset?.docsUrl" href="#" class="link" @click.prevent="host.openExternal(preset.docsUrl)">{{ t('settings.providers.docs') }}</a>
-      <Button icon="pi pi-copy" text rounded size="small" :aria-label="t('common.duplicate')" v-tooltip.bottom="t('common.duplicate')" @click="emit('duplicate')" />
-      <Button icon="pi pi-trash" text rounded size="small" severity="danger" :aria-label="t('common.delete')" v-tooltip.bottom="t('common.delete')" @click="emit('delete')" />
+      <Button v-if="!managed" icon="pi pi-copy" text rounded size="small" :aria-label="t('common.duplicate')" v-tooltip.bottom="t('common.duplicate')" @click="emit('duplicate')" />
+      <Button v-if="!managed" icon="pi pi-trash" text rounded size="small" severity="danger" :aria-label="t('common.delete')" v-tooltip.bottom="t('common.delete')" @click="emit('delete')" />
     </header>
+    <Message v-if="managed" severity="info" size="small" class="managed-note"><i class="pi pi-cloud" /> {{ t('serverClient.managedHint') }}</Message>
+    <Message v-if="provider.blocked" severity="warn" size="small" class="managed-note"><i class="pi pi-ban" /> {{ provider.blocked }}</Message>
 
     <Tabs value="connection" class="tabs">
       <TabList>
@@ -360,6 +364,7 @@ function removeModel(m: ProviderModel) {
       </TabList>
       <TabPanels>
         <TabPanel value="connection">
+          <fieldset :disabled="managed" class="managed-lock">
           <div class="mh-field">
             <label :for="`pname-${provider.id}`">{{ t('settings.providers.name') }}</label>
             <InputText :id="`pname-${provider.id}`" v-model="form.name" maxlength="120" fluid />
@@ -487,6 +492,7 @@ function removeModel(m: ProviderModel) {
             <!-- Résultat directement sous le bouton. -->
             <Message v-if="testResult" :severity="testResult.ok ? 'success' : testResult.code === 'catalog_unavailable' ? 'warn' : 'error'" size="small" role="status">{{ testMessage }}</Message>
           </div>
+        </fieldset>
         </TabPanel>
 
         <TabPanel value="models">
@@ -573,6 +579,7 @@ function removeModel(m: ProviderModel) {
         </TabPanel>
 
         <TabPanel value="advanced">
+          <fieldset :disabled="managed" class="managed-lock">
           <div class="mh-field">
             <label :for="`ph-${provider.id}`">{{ t('settings.providers.headers') }}</label>
             <Textarea :id="`ph-${provider.id}`" v-model="form.headers" rows="3" auto-resize fluid class="mono" spellcheck="false" />
@@ -601,6 +608,7 @@ function removeModel(m: ProviderModel) {
             <label :for="`psu-${provider.id}`">{{ t('settings.providers.streamUsage') }}</label>
             <ToggleSwitch :input-id="`psu-${provider.id}`" v-model="form.streamUsage" />
           </div>
+        </fieldset>
         </TabPanel>
       </TabPanels>
     </Tabs>
@@ -780,5 +788,14 @@ textarea.mono {
 .mh-actionbar {
   position: sticky;
   bottom: 0;
+}
+.managed-note {
+  margin: 0 0 10px;
+}
+.managed-lock {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
 }
 </style>

@@ -380,6 +380,7 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
                 <button v-else type="button" class="conv-main" :aria-current="store.activeId === c.id ? 'page' : undefined" :aria-selected="selected.has(c.id) || undefined" @click="onConversationClick($event, c)" @dblclick="startRename(c)" @keydown.f2.prevent="startRename(c)" @keydown.shift.f10.prevent="onConversationMenu($event, c)">
                   <i v-if="c.pinned" class="pi pi-thumbtack flag" :aria-label="t('conversation.pin')" />
                   <i v-else-if="c.favorite" class="pi pi-star-fill flag fav" :aria-label="t('conversation.favorite')" />
+                  <i v-if="c.collab && !c.collab.ended" class="pi pi-users collab-icon" :aria-label="t('serverClient.collab.badge')" v-tooltip.top="c.collab.role === 'owner' ? t('serverClient.collab.badge') : c.collab.ownerName" />
                   <span class="conv-title">{{ c.title }}</span>
                   <ConversationStatus :conversations="[c]" />
                 </button>
@@ -430,6 +431,7 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
                 <button v-else type="button" class="conv-main" :aria-current="store.activeId === c.id ? 'page' : undefined" :aria-selected="selected.has(c.id) || undefined" @click="onConversationClick($event, c)" @dblclick="startRename(c)" @keydown.f2.prevent="startRename(c)" @keydown.shift.f10.prevent="onConversationMenu($event, c)">
                   <i v-if="c.pinned" class="pi pi-thumbtack flag" />
                   <i v-else-if="c.favorite" class="pi pi-star-fill flag fav" />
+                  <i v-if="c.collab && !c.collab.ended" class="pi pi-users collab-icon" :aria-label="t('serverClient.collab.badge')" v-tooltip.top="c.collab.role === 'owner' ? t('serverClient.collab.badge') : c.collab.ownerName" />
                   <span class="conv-title">{{ c.title }}</span>
                   <ConversationStatus :conversations="[c]" />
                 </button>
@@ -613,7 +615,12 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
 .conv.active {
   background: color-mix(in srgb, var(--mh-accent) 14%, var(--mh-sidebar));
 }
-.conv.archived .conv-title {
+.conv.archived .collab-icon {
+  font-size: 11px;
+  color: var(--mh-accent);
+  flex: none;
+}
+.conv-title {
   font-style: italic;
   opacity: 0.7;
 }

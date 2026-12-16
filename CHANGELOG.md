@@ -2,6 +2,27 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Serveur Monolith** (nouveau, exécutable autonome Windows et Linux, sans Node.js à installer ; documentation : `docs/SERVER.md`).
+  - Port de l'interface web et de l'API au choix (5800 par défaut), adresse d'écoute, HTTPS (PEM ou PFX) ou proxy inverse : `data/server.json`, variables `MONOLITH_SERVER_*` ou ligne de commande. Données dans `data/` à côté de l'exécutable. Service systemd sous Linux, tâche au démarrage sous Windows (`install-service`).
+  - Administration web : création du premier administrateur, comptes, espaces et membres, responsables d'espace (gèrent les membres, la configuration, la base de connaissance et la mémoire de leurs espaces), journal d'audit, message aux utilisateurs.
+  - Configuration des postes par espace et par utilisateur (celle de l'utilisateur par-dessus celle de son espace actif) : chaque skill libre, activé ou désactivé par défaut (appliqué une fois), imposé activé ou imposé désactivé ; politique d'autorisation proposée ou imposée ; règles d'autorisation imposées, évaluées avant celles du poste ; clés partagées du serveur, personnelles ou les deux ; modèles partagés proposés.
+  - Fournisseurs partagés (compatible OpenAI, DeepSeek, Claude API, Gemini) : clés chiffrées sur le serveur et jamais transmises ; les postes passent par le relais du serveur, qui vérifie le modèle, ajoute la clé et relève les compteurs de jetons.
+  - Base de connaissance commune et par espace (dossiers et fichiers, gérés depuis l'administration ou directement sur le disque), lue par l'IA des postes.
+  - Tableau de bord : consommation par jour, modèle, utilisateur et espace (relais et compteurs déclarés par les postes, jamais le contenu), utilisateurs actifs, postes connectés avec leur version et leur compatibilité.
+  - Mises à jour : releases `server-v*` signalées dans l'administration (installation d'un clic) ou installées automatiquement ; sans Internet, un exécutable déposé à côté du serveur avec l'extension `.update`, installé sur action de l'administrateur. L'exécutable est vérifié avant d'être installé (il doit démarrer et annoncer sa version) et l'ancien est gardé en `.previous`.
+  - Publication : la release de l'application construit et publie les exécutables du serveur (release `server-v<version>`, jamais « Latest ») seulement si une modification touche le serveur.
+- **Monolith connecté à un serveur** (Réglages › Serveur : adresse, e-mail, mot de passe ; CLI : `--server-login`, `--server-status`, `--server-logout`).
+  - La configuration de l'espace actif s'applique au poste, y compris hors ligne ; les réglages imposés sont verrouillés (cadenas) et ne sont jamais enregistrés sur le poste : à la déconnexion, il retrouve les siens.
+  - Les fournisseurs partagés apparaissent avec le badge « Serveur » ; un fournisseur personnel non permis par la configuration est signalé « Inutilisable » et retiré du sélecteur.
+  - L'état du serveur s'affiche : en ligne ou hors ligne, compatibilité (numéro de protocole), version plus récente du serveur disponible, message de l'administrateur. Le serveur connaît l'application et la version de chaque poste.
+  - Les compteurs de consommation sont envoyés au serveur (sans contenu ; ceux du relais ne sont pas comptés deux fois).
+  - Base de connaissance : outils `team_kb_search`, `team_kb_list` et `team_kb_read`, aussi en mode Chat, et consultation dans Réglages › Serveur.
+  - Mémoire partagée : quand l'IA enregistre une information utile à l'équipe, un encart propose de la partager avec l'espace ; rien n'est partagé sans accord. L'IA consulte la mémoire de l'espace avec `team_memory_search`.
+  - Conversations à plusieurs : « Partager avec l'équipe… » dans le menu d'une conversation. Les participants la voient en direct et y écrivent ; chaque message porte le nom et la couleur de son auteur ; l'IA tourne sur le poste du propriétaire, avec ses outils et ses autorisations, et reçoit les messages préfixés par le nom de leur auteur. Mode « @IA » pour ne la faire répondre que lorsqu'on la mentionne. Si le propriétaire est hors ligne, les messages l'attendent.
+- Mises à jour de l'application : les releases du serveur sont ignorées.
+
 ## 3.0.0-alpha.47 — 2026-12-16
 
 - **Orientation immédiate** (Réglages › Chat › Pendant la génération, désactivée par défaut) : un message transmis pendant la génération (Alt+Entrée ou « Orienter » dans la file) interrompt tout de suite l'étape en cours au lieu d'attendre sa fin.

@@ -3,7 +3,7 @@
 Légende : ✅ réalisé et vérifié · 🟡 partiel (détail en note) · ⬜ restant · ⛔ bloqué (raison) · ➖ non applicable à cette plateforme (raison).
 Colonnes : **D** desktop (Windows/Linux), **C** CLI, **S** serveur. **T** = tranche prévue ([ROADMAP](ROADMAP.md)). macOS : voir §16.
 
-**Reports demandés par l'utilisateur** : la suite du développement du **CLI** (colonne C non ✅) est décrite dans [`cli-todo.md`](../cli-todo.md) et celle du **serveur** (colonne S) dans [`server-todo.md`](../server-todo.md).
+**Reports demandés par l'utilisateur** : la suite du développement du **CLI** (colonne C non ✅) est décrite dans [`cli-todo.md`](../cli-todo.md). Le **serveur** est documenté dans [`docs/SERVER.md`](SERVER.md) ; ce qui reste à faire est dans [`server-todo.md`](../server-todo.md).
 
 Un ✅ signifie que l'action est réellement exécutée par le moteur et couverte par un test ou une vérification manuelle documentée ; jamais une interface sans traitement.
 
@@ -243,7 +243,7 @@ Un ✅ signifie que l'action est réellement exécutée par le moteur et couvert
 | --- | --- | --- | --- | --- | --- |
 | O-01 | Desktop Electron | ✅ dev, portable et zip vérifiés ; installateur NSIS construit | ⬜ non testé | ⬜ planifié | Zip extrait et démarré en mode portable (données à côté de l'exécutable). Installateur NSIS construit mais non installé sur ce poste. macOS : architecture prévue, non construit ni testé. |
 | O-02 | CLI | ✅ bundle Node 24 | ⬜ non testé | ⬜ planifié | Exécutable autonome (SEA) reporté avec le CLI : voir cli-todo.md. |
-| O-03 | Serveur + service système | ⬜ | ⬜ | ➖ | Hors cahier des charges. |
+| O-03 | Serveur + service système | ✅ | ✅ | ➖ | Exécutable autonome du serveur (Windows, Linux) ; service systemd ou tâche Windows : voir `docs/SERVER.md`. |
 | O-04 | Protection des secrets système | ✅ DPAPI | 🟡 libsecret, non testé | 🟡 Trousseau, non vérifié | |
 | O-05 | Contrôle desktop sémantique | ✅ UI Automation (T11) | ⛔ non disponible (déclaré) | ⛔ non pris en charge (déclaré) | Linux AT-SPI et macOS AX non implémentés ; skills affichés indisponibles avec la raison. |
 | O-06 | Android (présent en v1) | ➖ | ➖ | ➖ | **Hors périmètre v3** — signalé : la v1 avait une app Flutter Android. |
@@ -252,15 +252,15 @@ Un ✅ signifie que l'action est réellement exécutée par le moteur et couvert
 
 | ID | Fonctionnalité | S | T | Notes |
 | --- | --- | --- | --- | --- |
-| V-01 | Admin web, API documentée, temps réel | ⛔ | reporté | Développement du serveur reporté à la demande de l'utilisateur : voir `server-todo.md`. |
-| V-02 | Comptes, rôles, permissions, projets par utilisateur/rôle | ⛔ | reporté | Développement du serveur reporté à la demande de l'utilisateur : voir `server-todo.md`. |
-| V-03 | Fournisseurs partagés, clés côté serveur | ⛔ | reporté | Développement du serveur reporté à la demande de l'utilisateur : voir `server-todo.md`. |
-| V-04 | Exécution cloud, files, simultanéité | ⛔ | reporté | Développement du serveur reporté à la demande de l'utilisateur : voir `server-todo.md`. |
-| V-05 | Tâches planifiées sans client | ⛔ | reporté | Développement du serveur reporté à la demande de l'utilisateur : voir `server-todo.md`. |
-| V-06 | Partage en direct local, commentaires, révocation | ⛔ | reporté | Développement du serveur reporté à la demande de l'utilisateur : voir `server-todo.md`. |
-| V-07 | Synchronisation cloud → clients | ⛔ | reporté | Développement du serveur reporté à la demande de l'utilisateur : voir `server-todo.md`. |
-| V-08 | Statistiques partagées sur consentement, audit, message admin | ⛔ | reporté | Développement du serveur reporté à la demande de l'utilisateur : voir `server-todo.md`. |
-| V-09 | Service système, redémarrage après panne, mise à jour et sauvegarde documentées | ⛔ | reporté | Développement du serveur reporté à la demande de l'utilisateur : voir `server-todo.md`. |
+| V-01 | Admin web, API, temps réel | ✅ | — | `apps/server` : API REST (JSON), WebSocket `/ws`, administration Vue + PrimeVue intégrée à l'exécutable. Tests HTTP + WebSocket (`apps/server/test`) et vérification de l'administration au navigateur (clair, sombre, mobile). API non décrite en OpenAPI. |
+| V-02 | Comptes, rôles, espaces, configuration des postes | ✅ | — | Comptes (scrypt, sessions hachées, limitation des tentatives), administrateurs et responsables d'espace, espaces et membres. Configuration par espace et par utilisateur : skills (libre, proposé, imposé), politique et règles d'autorisation, clés, modèles ; appliquée sur le poste, verrouillée si imposée (tests de bout en bout poste ↔ serveur, vérifié dans l'application). |
+| V-03 | Fournisseurs partagés, clés côté serveur | ✅ | — | Clés chiffrées (AES-256-GCM, `data/secret.key`), jamais renvoyées ; relais avec contrôle du modèle et relevé des compteurs (OpenAI, Claude, Gemini). Vérifié avec un faux fournisseur, pas contre les API réelles. |
+| V-04 | Exécution cloud, files, simultanéité | ⬜ | — | Non fait : l'IA tourne sur les postes. Voir `server-todo.md`. |
+| V-05 | Tâches planifiées sans client | ⬜ | — | Non fait (dépend de V-04). |
+| V-06 | Conversations à plusieurs en direct, révocation | ✅ | — | Partage depuis le poste propriétaire (l'IA y tourne), participants en direct, auteurs et couleurs, mode @IA, messages en attente si le propriétaire est hors ligne, fin du partage. Tests de bout en bout et vérification à deux instances de l'application. |
+| V-07 | Synchronisation serveur → postes | 🟡 | — | Configuration, fournisseurs partagés, base de connaissance, mémoire partagée et conversations à plusieurs. Les conversations personnelles ne sont pas synchronisées (choix). |
+| V-08 | Statistiques, audit, message admin | ✅ | — | Compteurs déclarés par les postes (sans contenu) et relevés par le relais, tableau de bord, versions et compatibilité des postes, journal d'audit, message aux utilisateurs. |
+| V-09 | Exécutable autonome, service, mises à jour | 🟡 | — | Node SEA Windows et Linux (construit et lancé en CI), service systemd / tâche Windows, mises à jour GitHub (`server-v*`) et fichier `.update` hors ligne (installation vérifiée de bout en bout sous Linux, pas sous Windows), `.previous`. Pas de sauvegarde depuis l'administration. |
 
 ## 18. Distribution et validation
 

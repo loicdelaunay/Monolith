@@ -8,7 +8,7 @@ import RadioButton from 'primevue/radiobutton';
 import { askFirstUse } from '../../lib/first-use.ts';
 import LocalAiInstall from '../LocalAiInstall.vue';
 import TargetPicker from '../studio/TargetPicker.vue';
-import { store } from '../../stores/app.ts';
+import { serverLock, store } from '../../stores/app.ts';
 import { useI18n } from 'vue-i18n';
 import ToggleSwitch from 'primevue/toggleswitch';
 import Checkbox from 'primevue/checkbox';
@@ -54,12 +54,12 @@ const embeddingSource = computed({
   <div class="list">
     <div v-for="s in skills" :key="s.id" class="mh-switch-row">
       <div class="text">
-        <label :for="`sk-${s.id}`">{{ te(`skills.names.${s.id}`) ? t(`skills.names.${s.id}`) : s.id }}</label>
+        <label :for="`sk-${s.id}`">{{ te(`skills.names.${s.id}`) ? t(`skills.names.${s.id}`) : s.id }} <i v-if="serverLock(s.id)" v-tooltip.top="t('serverClient.locked')" class="pi pi-lock mh-lock" :aria-label="t('serverClient.locked')" /></label>
         <p class="mh-hint">{{ te(`skills.desc.${s.id}`) ? t(`skills.desc.${s.id}`) : '' }}</p>
         <p v-if="s.tools.length" class="tools">{{ s.tools.join(' · ') }}</p>
         <p v-if="!s.available" class="mh-hint warn">{{ s.unavailableReason }}</p>
       </div>
-      <ToggleSwitch :input-id="`sk-${s.id}`" :model-value="isOn(s.id)" :disabled="!s.available" @update:model-value="(v: boolean) => setEnabled(s.id, v)" />
+      <ToggleSwitch :input-id="`sk-${s.id}`" :model-value="isOn(s.id)" :disabled="!s.available || serverLock(s.id)" @update:model-value="(v: boolean) => setEnabled(s.id, v)" />
     </div>
   </div>
 

@@ -12,7 +12,7 @@ import { PERMISSION_POLICIES, effectiveValidator, type PermissionDecisionLog, ty
 import { askFirstUse } from '../../lib/first-use.ts';
 import LocalAiInstall from '../LocalAiInstall.vue';
 import { api, errorMessage } from '../../api.ts';
-import { store } from '../../stores/app.ts';
+import { serverLock, store } from '../../stores/app.ts';
 
 const props = defineProps<{ draft: Settings }>();
 const { t } = useI18n();
@@ -68,9 +68,9 @@ watch(
 
 <template>
   <fieldset class="mh-field plain">
-    <legend class="mh-label">{{ t('permissionsSettings.policy') }}</legend>
+    <legend class="mh-label">{{ t('permissionsSettings.policy') }} <span v-if="serverLock('permissions.policy')" class="mh-hint"><i class="pi pi-lock mh-lock" /> {{ t('serverClient.locked') }}</span></legend>
     <div v-for="p in PERMISSION_POLICIES" :key="p" class="radio">
-      <RadioButton v-model="draft.permissions.policy" :input-id="`pol-${p}`" :value="p" />
+      <RadioButton v-model="draft.permissions.policy" :input-id="`pol-${p}`" :value="p" :disabled="serverLock('permissions.policy')" />
       <label :for="`pol-${p}`">
         <strong :class="{ danger: p === 'allow_all' }">{{ t(`permissionsSettings.policies.${p}`) }}</strong>
         <span class="mh-hint"> — {{ t(`permissionsSettings.policyHints.${p}`) }}</span>

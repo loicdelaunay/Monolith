@@ -44,7 +44,7 @@
 
 Monolith Harness lets you work with AI agents on your projects and run several conversations at once. Version 3 is a complete rewrite in TypeScript — Electron, Vue 3 and PrimeVue for the desktop, Ink for the terminal, and one shared engine with an embedded SQLite database — so both interfaces apply exactly the same rules.
 
-> **Status: 3.0.0 alpha.** The [feature matrix](docs/FEATURE-MATRIX.md) states, feature by feature, what is done, partial or still planned — nothing is marked done without real processing behind it. The optional Server and the full CLI are scheduled for later.
+> **Status: 3.0.0 alpha.** The [feature matrix](docs/FEATURE-MATRIX.md) states, feature by feature, what is done, partial or still planned — nothing is marked done without real processing behind it. The full CLI is scheduled for later. The optional **Monolith Server** (accounts, spaces, enforced configuration, shared keys, knowledge base, shared memory, multi-user conversations) ships as a standalone executable: see [docs/SERVER.md](docs/SERVER.md) (French).
 
 ## Take a look
 

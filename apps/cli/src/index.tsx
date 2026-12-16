@@ -18,6 +18,10 @@ Options :
   --data-dir <dossier>          dossier de données (sinon portable / MONOLITH_DATA_DIR / dossier utilisateur)
   --model <connexion/modèle>    modèle pour -p (sinon le modèle par défaut)
   --lang <fr|en>                langue de l'interface
+  --server-login <adresse>      connexion au serveur Monolith (--email ; mot de passe saisi masqué
+                                ou MONOLITH_SERVER_PASSWORD), puis sortie
+  --server-status               état de la connexion au serveur Monolith
+  --server-logout               déconnexion du serveur Monolith
   -v, --version                 version
   -h, --help                    aide
 `;
@@ -45,6 +49,10 @@ async function main(): Promise<number> {
       print: { type: 'string', short: 'p' },
       model: { type: 'string' },
       lang: { type: 'string' },
+      'server-login': { type: 'string' },
+      email: { type: 'string' },
+      'server-status': { type: 'boolean' },
+      'server-logout': { type: 'boolean' },
       version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -66,6 +74,7 @@ async function main(): Promise<number> {
   const locale: Locale = values.lang === 'fr' || values.lang === 'en' ? values.lang : resolveLocale(settings.general.language, Intl.DateTimeFormat().resolvedOptions().locale || process.env.LANG);
 
   try {
+    if (values['server-login'] !== undefined || values['server-status'] || values['server-logout']) return await serverCommand(client, values);
     if (values.print !== undefined) return await printMode(harness, client, locale, values.print === '-' ? await readStdin() : values.print, values.model);
     if (!process.stdin.isTTY) {
       process.stderr.write(`${translate(locale, 'cli.noTty')}\n`);
@@ -83,6 +92,58 @@ async function main(): Promise<number> {
   } finally {
     await harness.close();
   }
+}
+
+/** Saisie masquée (mot de passe) sur le terminal. */
+async function askHidden(question: string): Promise<string> {
+  const { createInterface } = await import('node:readline');
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  const write = process.stdout.write.bind(process.stdout);
+  (rl as unknown as { _writeToOutput: (s: string) => void })._writeToOutput = (s: string) => {
+    if (s.includes(question)) write(s);
+  };
+  const answer = await new Promise<string>((ok) => rl.question(question, ok));
+  rl.close();
+  process.stdout.write('\n');
+  return answer;
+}
+
+/** Connexion au serveur Monolith depuis la ligne de commande (la configuration s'applique ensuite au CLI). */
+async function serverCommand(client: ReturnType<typeof createInProcessClient>, values: { 'server-login'?: string; email?: string; 'server-status'?: boolean; 'server-logout'?: boolean }): Promise<number> {
+  if (values['server-logout']) {
+    await client.call('server.disconnect');
+    process.stdout.write('Déconnecté du serveur Monolith.\n');
+    return 0;
+  }
+  if (values['server-login'] !== undefined) {
+    if (!values.email) {
+      process.stderr.write('--email requis avec --server-login\n');
+      return 2;
+    }
+    const password = process.env.MONOLITH_SERVER_PASSWORD ?? (process.stdin.isTTY ? await askHidden('Mot de passe : ') : '');
+    if (!password) {
+      process.stderr.write('Mot de passe requis (saisie dans un terminal ou MONOLITH_SERVER_PASSWORD).\n');
+      return 2;
+    }
+    await client.call('server.connect', { url: values['server-login'], email: values.email, password });
+  }
+  const s = await client.call('server.status');
+  if (!s.configured) {
+    process.stdout.write('Aucun serveur Monolith configuré (monolith --server-login <adresse> --email <e-mail>).\n');
+    return 0;
+  }
+  const space = s.spaces.find((x) => x.id === s.activeSpaceId)?.name ?? 'aucun';
+  const lines = [
+    `Serveur : ${s.server?.name ?? s.url} ${s.server ? `(version ${s.server.version})` : ''} — ${s.state}`,
+    `Adresse : ${s.url}`,
+    `Compte : ${s.user ? `${s.user.name} <${s.user.email}>` : s.email}`,
+    `Espace actif : ${space}`,
+    `Compatibilité : ${s.compatibility ?? 'inconnue'}${s.serverUpdate ? ` ; version ${s.serverUpdate} du serveur disponible` : ''}`,
+    `Fournisseurs partagés : ${s.sharedProviders}`,
+    ...(s.error ? [`Erreur : ${s.error}`] : []),
+  ];
+  process.stdout.write(`${lines.join('\n')}\n`);
+  return s.state === 'online' || s.state === 'connecting' ? 0 : 1;
 }
 
 /** Mode non interactif : une question, la réponse en flux sur stdout (assainie), code de sortie selon le résultat. */

@@ -173,7 +173,7 @@ describe('poste connecté à un serveur Monolith', () => {
     await until(() => guest.messages.list(mirror.id).length >= 2, 'historique chez Bob');
     // Bob écrit ; l'IA d'Alice répond ; la réponse arrive chez Bob.
     const before = upstream.requests.length;
-    expect(await guest.call('chat.send', { conversationId: mirror.id, input: { text: 'Peux-tu vérifier le port ?' } })).toMatchObject({ status: 'queued' });
+    expect(await guest.call('chat.send', { conversationId: mirror.id, input: { text: 'Peux-tu vérifier le port ?' } })).toMatchObject({ status: 'started' });
     const reply = await until(() => guest.messages.list(mirror.id).find((m) => m.role === 'assistant' && m.status === 'complete' && textOf(m).includes('[Bob]')), 'réponse chez Bob');
     expect(textOf(reply)).toContain('Peux-tu vérifier le port ?');
     const request = upstream.requests.slice(before).at(-1)!.body as { messages: { role: string; content: unknown }[] };
@@ -205,10 +205,13 @@ describe('poste connecté à un serveur Monolith', () => {
   it('se déconnecte : fournisseurs partagés et réglages imposés retirés, partages en lecture seule', async () => {
     const h = alice.harness;
     await h.generation.idle();
+    // La fenêtre de réglages renvoie toutes les valeurs, imposées comprises : elles ne sont pas enregistrées.
+    await h.call('settings.update', { skills: { enabled: { ...(await h.call('settings.get')).skills.enabled } }, permissions: { policy: 'ask' } } as never);
     await h.call('server.disconnect');
     expect((await h.call('providers.list')).some((p) => p.managed)).toBe(false);
-    await h.call('settings.update', { skills: { enabled: { ...(await h.call('settings.get')).skills.enabled, terminal: true } } } as never);
+    // Valeurs d'avant (choisies sur le poste) retrouvées : terminal activé par l'utilisateur plus tôt, politique par défaut.
     expect((await h.call('settings.get')).skills.enabled.terminal).toBe(true);
+    expect((await h.call('settings.get')).permissions.policy).toBe('rules');
     expect((await h.call('conversations.get', { id: convId })).collab?.ended).toBe(true);
     expect((await h.call('server.status')).state).toBe('disconnected');
   });

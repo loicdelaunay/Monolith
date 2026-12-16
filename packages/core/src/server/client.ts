@@ -32,6 +32,7 @@ import {
   type ServerUser,
   type ServerWsMessage,
   type Settings,
+  type SettingsPatch,
   type SkillPolicy,
 } from '@monolith/contracts';
 import { json, type Database } from '../storage/database.ts';
@@ -140,6 +141,7 @@ export class ServerClient {
       blockReason: (p) => this.blockReason(p),
     };
     d.settings.enforce = (s) => this.enforce(s);
+    d.settings.protect = (patch, stored) => this.protect(patch, stored);
     d.permissions.serverRules = () => (this.row ? (this.st.config?.policy.rules ?? []) : []);
     this.offs.push(
       d.events.on('message.added', ({ message }) => this.onLocalMessage(message)),
@@ -467,6 +469,22 @@ export class ServerClient {
       else if (state === 'forced-off') s.skills.enabled[id] = false;
     }
     if (policy.permissionPolicy?.mode === 'forced') s.permissions.policy = policy.permissionPolicy.value;
+  }
+
+  /** Une valeur imposée n'est jamais enregistrée sur le poste : elle garde sa valeur d'avant la connexion. */
+  private protect(patch: SettingsPatch, stored: Settings): void {
+    const policy = this.row ? this.st.config?.policy : null;
+    if (!policy) return;
+    const p = patch as { skills?: { enabled?: Record<string, boolean> }; permissions?: { policy?: unknown } };
+    const enabled = p.skills?.enabled;
+    if (enabled) {
+      for (const [id, state] of Object.entries(policy.skills)) {
+        if (state !== 'forced-on' && state !== 'forced-off') continue;
+        if (id in stored.skills.enabled) enabled[id] = stored.skills.enabled[id]!;
+        else delete enabled[id];
+      }
+    }
+    if (policy.permissionPolicy?.mode === 'forced' && p.permissions && 'policy' in p.permissions) p.permissions.policy = stored.permissions.policy;
   }
 
   private blockReason(p: Pick<Provider, 'managed'>): string | null {
@@ -992,12 +1010,12 @@ export class ServerClient {
       this.requireOnline();
       await this.http('POST', `/api/collab/${collab.id}/messages`, { text });
       this.d.conversations.saveDraft(conversationId, '', []);
-      return { status: 'queued' };
+      return { status: 'started' };
     }
     if (collab.role === 'owner' && !collab.ended && collab.aiMode === 'mention' && !mentionsAi(text) && !attachmentIds?.length) {
       this.queue(conversationId, { text, author: null, remoteId: null, reply: false });
       this.d.conversations.saveDraft(conversationId, '', []);
-      return { status: 'queued' };
+      return { status: 'started' };
     }
     return null;
   }

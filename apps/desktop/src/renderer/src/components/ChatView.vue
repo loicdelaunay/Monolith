@@ -9,6 +9,8 @@ import Textarea from 'primevue/textarea';
 import ProgressSpinner from 'primevue/progressspinner';
 import { useToast } from 'primevue/usetoast';
 import type { MenuItem } from 'primevue/menuitem';
+import ShareDialog from './collab/ShareDialog.vue';
+import CollabBar from './collab/CollabBar.vue';
 import type { Compaction, Id, Message } from '@monolith/contracts';
 import { api, errorMessage } from '../api.ts';
 import { activeConversation, messagesOf, openConversation, store } from '../stores/app.ts';
@@ -149,8 +151,13 @@ const menuItems = computed<MenuItem[]>(() => {
     { label: t('actions.duplicate'), icon: 'pi pi-clone', command: () => actions.fork(c.id) },
     { label: t('actions.compact'), icon: 'pi pi-compress', disabled: c.generating, command: () => actions.compact(c.id) },
     { label: t('sandbox.menu'), icon: 'pi pi-box', command: () => (sandboxOpen.value = true) },
+    // Serveur Monolith : partage avec les membres de l'espace actif (propriétaire seulement).
+    ...(store.server?.configured && c.parentId === null && c.collab?.role !== 'participant'
+      ? [{ label: c.collab && !c.collab.ended ? t('serverClient.collab.manage') : t('serverClient.collab.menu'), icon: 'pi pi-users', disabled: store.server.state !== 'online', command: () => (shareOpen.value = true) }]
+      : []),
   ];
 });
+const shareOpen = ref(false);
 
 async function resume(m: Message) {
   const c = activeConversation.value;
@@ -189,6 +196,7 @@ const sandboxOpen = ref(false);
         <button type="button" class="mh-icon-btn" :aria-label="t('actions.menu')" v-tooltip.bottom="t('actions.menu')" @click="menu?.toggle($event)"><i class="pi pi-ellipsis-v" /></button>
         <Menu ref="menu" :model="menuItems" popup />
         <SandboxDialog v-if="sandboxOpen" v-model:visible="sandboxOpen" :conversation-id="activeConversation.id" />
+        <ShareDialog v-if="shareOpen" v-model:visible="shareOpen" :conversation="activeConversation" />
       </header>
 
       <div ref="scroller" class="scroller" :class="{ reading: !following }" tabindex="-1" @scroll.passive="onScroll">
@@ -228,6 +236,7 @@ const sandboxOpen = ref(false);
           <QueuePanel :conversation="activeConversation" />
           <PlanDock :conversation="activeConversation" />
         </div>
+        <CollabBar v-if="activeConversation.collab" :conversation="activeConversation" />
         <Composer :conversation="activeConversation" @sent="scrollToBottom(true)" @open-goal="openGoal()" />
       </div>
 
