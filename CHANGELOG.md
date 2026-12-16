@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.49 — 2026-12-16
 
 - **Serveur : installation en service depuis l'administration** (page Service, comme FastBoard).
   - « Installer et démarrer » : le serveur démarre ensuite tout seul, avec la machine (tâche planifiée sous SYSTEM sous Windows, unité systemd sous Linux, droits administrateur) ou à l'ouverture de la session, et se relance s'il s'arrête.
