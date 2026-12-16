@@ -485,6 +485,25 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE provider_models ADD COLUMN alias TEXT;
     `,
   },
+  {
+    version: 15,
+    name: 'server-connection',
+    sql: /* sql */ `
+      -- Connexion à un serveur Monolith (une seule) : jeton chiffré (secrets), état et configuration en cache.
+      CREATE TABLE server_connection (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        url TEXT NOT NULL,
+        email TEXT NOT NULL,
+        secret_id TEXT,
+        state_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      -- Fournisseur partagé par le serveur (relais), conversation à plusieurs.
+      ALTER TABLE providers ADD COLUMN managed_json TEXT;
+      ALTER TABLE conversations ADD COLUMN collab_json TEXT;
+    `,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

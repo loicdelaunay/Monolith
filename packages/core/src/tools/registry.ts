@@ -7,7 +7,8 @@ export type Host = 'desktop' | 'cli' | 'server';
 /** Ce que chaque mode autorise : appliqué par le moteur, à l'exposition ET à l'exécution. */
 export function modeAllows(tool: ToolDefinition, mode: ConversationMode, agentMode: AgentMode): { ok: boolean; reason: string } {
   if (mode === 'chat') {
-    return ['info', 'questions', 'actions'].includes(tool.skill)
+    // Base de connaissance et mémoire de l'équipe (lecture seule) : aussi en mode Chat.
+    return ['info', 'questions', 'actions', 'team'].includes(tool.skill)
       ? { ok: true, reason: '' }
       : { ok: false, reason: 'Mode Chat : seuls les outils conversationnels (informations, questions, propositions) sont disponibles. Passez en mode Agent.' };
   }

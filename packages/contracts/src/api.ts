@@ -57,6 +57,48 @@ import type { UpdateState } from './updates.ts';
 import type { LocalAiComponent, LocalAiProgress, LocalAiStatus } from './local-ai.ts';
 import type { BackupInfo, DashboardData, DashboardQuery, DiagnosticsInfo, MaintenanceReport, NotificationItem, ScheduledRun, ScheduledTask, ScheduledTaskInput } from './ops.ts';
 import type { CustomSkill, McpImportPreview, McpServer, McpServerInput, McpToolInfo, Memory, MemoryInput, MemoryQuery, MemoryVersion, RagStatus } from './knowledge.ts';
+import type { CollabAiMode, EffectivePolicy, KbRoot, KbRootId, KbSearchHit, MySpace, ServerCompatibility, ServerInfo, ServerMemory, ServerUser } from './server.ts';
+
+/** Connexion du poste à un serveur Monolith. */
+export interface ServerStatus {
+  /** Une connexion est enregistrée sur ce poste. */
+  configured: boolean;
+  /** `offline` : serveur injoignable (configuration en cache appliquée) ; `incompatible` : protocoles incompatibles. */
+  state: 'disconnected' | 'connecting' | 'online' | 'offline' | 'incompatible' | 'error';
+  url: string | null;
+  email: string | null;
+  user: ServerUser | null;
+  server: ServerInfo | null;
+  compatibility: ServerCompatibility | null;
+  /** Version plus récente du serveur que celle installée (null : à jour ou inconnue). */
+  serverUpdate: string | null;
+  spaces: MySpace[];
+  activeSpaceId: number | null;
+  policy: EffectivePolicy | null;
+  sharedProviders: number;
+  announcement: string | null;
+  error: string | null;
+  /** Informations que l'IA juge utiles à l'espace, en attente de l'accord de l'utilisateur. */
+  suggestions: MemorySuggestion[];
+}
+
+/** Proposition de partage d'une information avec les membres de l'espace actif. */
+export interface MemorySuggestion {
+  id: string;
+  memoryId: Id | null;
+  conversationId: Id | null;
+  title: string;
+  content: string;
+  tags: string[];
+  createdAt: string;
+}
+
+export interface ServerPerson {
+  userId: number;
+  name: string;
+  color: string;
+  online: boolean;
+}
 
 export interface AppInfo {
   name: string;
@@ -370,6 +412,22 @@ export interface HarnessApi {
   /** Installe un modèle depuis des fichiers du poste (Hugging Face inaccessible) : le fichier .onnx et son tokenizer.json. */
   'localai.installFrom': { params: { component: LocalAiComponent; paths: string[] }; result: LocalAiStatus };
   'localai.cancel': { params: void; result: void };
+  'server.status': { params: void; result: ServerStatus };
+  'server.connect': { params: { url: string; email: string; password: string }; result: ServerStatus };
+  'server.disconnect': { params: void; result: ServerStatus };
+  'server.setSpace': { params: { spaceId: number }; result: ServerStatus };
+  'server.refresh': { params: void; result: ServerStatus };
+  'server.people': { params: void; result: ServerPerson[] };
+  'server.kb.tree': { params: void; result: KbRoot[] };
+  'server.kb.read': { params: { root: KbRootId; path: string }; result: { text: string; truncated: boolean } };
+  'server.kb.search': { params: { query: string }; result: KbSearchHit[] };
+  'server.memories.list': { params: { query?: string }; result: ServerMemory[] };
+  'server.memories.share': { params: { suggestionId?: string; memoryId?: Id; title?: string; content?: string; tags?: string[] }; result: ServerMemory };
+  'server.memories.dismiss': { params: { suggestionId: string }; result: void };
+  'server.memories.delete': { params: { id: number }; result: void };
+  'server.collab.share': { params: { conversationId: Id; title?: string; participantIds: number[]; aiMode: CollabAiMode }; result: Conversation };
+  'server.collab.update': { params: { conversationId: Id; title?: string; participantIds?: number[]; aiMode?: CollabAiMode }; result: Conversation };
+  'server.collab.stop': { params: { conversationId: Id }; result: Conversation };
   'updates.status': { params: void; result: UpdateState };
   'updates.check': { params: void; result: UpdateState };
   'updates.download': { params: void; result: UpdateState };
@@ -467,6 +525,8 @@ export interface HarnessEvents {
   'localai.progress': LocalAiProgress;
   'localai.changed': LocalAiStatus;
   'log.error': { message: string; code: string };
+  'server.changed': ServerStatus;
+  'server.memorySuggested': MemorySuggestion;
 }
 
 export type MessageDelta =

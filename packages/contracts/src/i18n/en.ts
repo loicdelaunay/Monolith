@@ -670,6 +670,7 @@ export const en: Messages = {
       images: 'Image generation',
       vision: 'Vision fallback',
       assets: 'Assets (SVG, pixel art)',
+      team: 'Team knowledge base',
     },
     desc: {
       info: 'Date, system and conversation (categories below).',
@@ -700,6 +701,7 @@ export const en: Messages = {
       images: 'Generate images with the model set in Tools › Images.',
       vision: 'describe_image tool: has an image described by the fallback vision model. Does not enable the native vision of the conversation model.',
       assets: 'Create, read and export SVG and pixel art.',
+      team: "Connected Monolith server: search and read the knowledge base (shared and space) and the space's shared memory.",
     },
     config: {
       desktop: 'Desktop control (Windows)',

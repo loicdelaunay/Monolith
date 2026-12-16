@@ -1,4 +1,4 @@
-import type { MemoryScope } from '@monolith/contracts';
+import type { Id, Memory, MemoryScope } from '@monolith/contracts';
 import type { MemoryService } from '../services/memory.ts';
 import type { ToolDefinition } from './types.ts';
 import { limit, num, str } from './types.ts';
@@ -7,7 +7,8 @@ const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
 const SCOPES = ['conversation', 'project', 'global', 'user'];
 
 /** Outils de mémoire : recherche, lecture, enregistrement (versionné) et suppression. */
-export function memoryTools(memory: () => MemoryService): ToolDefinition[] {
+/** `share` : information jugée utile à l'équipe par l'IA, proposée au partage sur le serveur Monolith (accord de l'utilisateur). */
+export function memoryTools(memory: () => MemoryService, share?: (m: Memory, conversationId: Id) => void): ToolDefinition[] {
   return [
     {
       name: 'memory_search',
@@ -44,7 +45,7 @@ export function memoryTools(memory: () => MemoryService): ToolDefinition[] {
       family: 'memory',
       skill: 'memory',
       description: 'Enregistre un fait durable utile plus tard (préférence, décision, contexte). Avec « id », met à jour une mémoire existante (version précédente conservée). Portées : conversation, project, global, user.',
-      parameters: obj({ id: { type: 'number' }, scope: { type: 'string', enum: SCOPES }, title: { type: 'string' }, content: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, expires_at: { type: 'string', description: 'Date d’expiration facultative (AAAA-MM-JJ) pour un fait temporaire ; la mémoire est supprimée ensuite.' } }, ['title', 'content']),
+      parameters: obj({ id: { type: 'number' }, scope: { type: 'string', enum: SCOPES }, title: { type: 'string' }, content: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, expires_at: { type: 'string', description: 'Date d’expiration facultative (AAAA-MM-JJ) pour un fait temporaire ; la mémoire est supprimée ensuite.' }, team_useful: { type: 'boolean', description: 'Poste connecté à un serveur d’équipe Monolith : true si l’information serait utile aux autres membres de l’équipe (convention, infrastructure, décision de projet ; jamais une information personnelle). L’utilisateur décide de la partager.' } }, ['title', 'content']),
       effects: ['interact'],
       target: (a) => ({ label: str(a, 'title', false), resources: [] }),
       async execute(args, ctx) {
@@ -53,7 +54,8 @@ export function memoryTools(memory: () => MemoryService): ToolDefinition[] {
           { ...(typeof args.id === 'number' ? { id: args.id } : {}), scope, projectId: ctx.projectId, conversationId: ctx.conversationId, title: str(args, 'title'), content: str(args, 'content'), tags: Array.isArray(args.tags) ? args.tags.map(String) : [], ...(typeof args.expires_at === 'string' && args.expires_at ? { expiresAt: args.expires_at } : {}) },
           { source: 'agent', conversationId: ctx.conversationId, messageId: ctx.messageId },
         );
-        return { result: `Mémoire #${m.id} enregistrée (${m.scope}, version ${m.version}${m.expiresAt ? `, expire le ${m.expiresAt.slice(0, 10)}` : ''}).` };
+        const shared = args.team_useful === true && share ? (share(m, ctx.conversationId), true) : false;
+        return { result: `Mémoire #${m.id} enregistrée (${m.scope}, version ${m.version}${m.expiresAt ? `, expire le ${m.expiresAt.slice(0, 10)}` : ''}).${shared ? ' Son partage avec l’équipe est proposé à l’utilisateur.' : ''}` };
       },
     },
     {

@@ -1,4 +1,5 @@
 import type { ToolCallRecord } from './tools.ts';
+import type { CollabAiMode, CollabParticipant, MessageAuthor } from './server.ts';
 
 // Entités partagées entre le moteur et les interfaces.
 // Les dates sont des chaînes ISO 8601 UTC ; les identifiants sont des entiers SQLite
@@ -73,6 +74,8 @@ export interface Conversation {
   canvas: boolean;
   /** Skills personnalisés imposés dans cette conversation (/skill-<nom>) : leurs instructions accompagnent chaque requête. */
   forcedSkills: string[];
+  /** Conversation à plusieurs (serveur Monolith) ; null : conversation locale. */
+  collab: ConversationCollab | null;
   createdAt: string;
   updatedAt: string;
   lastMessageAt: string | null;
@@ -80,6 +83,29 @@ export interface Conversation {
   generating: boolean;
   /** Calculé : une action de l'utilisateur est attendue (null : rien en attente). */
   attention: ConversationAttention | null;
+}
+
+/**
+ * Conversation à plusieurs : le propriétaire fait tourner l'IA sur son poste, le serveur relaie les messages.
+ * Chez un participant, la conversation est une copie tenue à jour par le serveur (l'IA n'y tourne pas).
+ */
+export interface ConversationCollab {
+  /** Identifiant de la conversation sur le serveur. */
+  id: string;
+  /** Adresse du serveur. */
+  server: string;
+  role: 'owner' | 'participant';
+  spaceId: number;
+  ownerId: number;
+  ownerName: string;
+  aiMode: CollabAiMode;
+  participants: CollabParticipant[];
+  /** Le propriétaire est connecté : l'IA peut répondre. */
+  ownerOnline: boolean;
+  /** Partage terminé (supprimé du serveur, participant retiré, poste déconnecté) : copie conservée en lecture seule. */
+  ended: boolean;
+  /** Dernier rang de message reçu du serveur. */
+  lastSeq: number;
 }
 
 export interface ConversationBudget {
@@ -221,6 +247,8 @@ export interface Message {
   seq: number;
   role: MessageRole;
   origin: MessageOrigin;
+  /** Conversation à plusieurs : auteur d'un message humain (absent : l'utilisateur de ce poste). */
+  author?: MessageAuthor | null;
   status: MessageStatus;
   parts: MessagePart[];
   snapshot: GenerationSnapshot | null;
@@ -297,6 +325,10 @@ export interface Provider {
   keyUnreadable: boolean;
   options: ProviderOptions;
   models: ProviderModel[];
+  /** Fournisseur partagé par le serveur Monolith (clé sur le serveur, requêtes par son relais) ; non modifiable ici. */
+  managed?: { sharedId: number; server: string } | null;
+  /** Inutilisable selon la configuration du serveur (ex. clés personnelles non permises) : raison affichée. */
+  blocked?: string | null;
   createdAt: string;
   updatedAt: string;
 }

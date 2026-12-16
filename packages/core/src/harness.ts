@@ -74,6 +74,8 @@ import { AcpAdapter } from './providers/acp.ts';
 import { CompositeAdapter } from './providers/composite.ts';
 import type { ProviderAdapter } from './providers/adapter.ts';
 import { GenerationRunner } from './generation/runner.ts';
+import { ServerClient } from './server/client.ts';
+import { teamTools } from './server/tools.ts';
 
 export interface HarnessOptions {
   host: HostKind;
@@ -98,6 +100,8 @@ export interface HarnessOptions {
   /** Tests : commande remplaçant `npx chrome-devtools-mcp` (navigateur Chrome du poste). */
   chromeMcp?: { command: string; args: string[] };
   updates?: { autoCheck?: boolean; apiBase?: string; downloadBase?: string; repository?: string; installable?: boolean; platform?: NodeJS.Platform; now?: () => number };
+  /** Tests : ne pas se reconnecter au démarrage au serveur Monolith enregistré. */
+  offlineServer?: boolean;
 }
 
 type Handler<M extends HarnessMethod> = (params: ParamsOf<M>) => Promise<ResultOf<M>> | ResultOf<M>;
@@ -156,6 +160,8 @@ export class Harness {
   hostBridge: HostBridge | null;
   private desktop: DesktopDriver | null | undefined;
   readonly generation: GenerationRunner;
+  /** Connexion à un serveur Monolith (comptes, configuration imposée, fournisseurs partagés, collaboration). */
+  readonly server: ServerClient;
   private readonly handlers: Handlers;
   private readonly testControllers = new Set<AbortController>();
   private closed = false;
@@ -236,7 +242,11 @@ export class Harness {
         () => this.hostBridge,
         (_ctx, name, data) => this.attachments.storeImage(name, data).id,
       ),
-      ...memoryTools(() => this.memory),
+      ...memoryTools(
+        () => this.memory,
+        (m, conversationId) => this.server.suggestMemory(m, conversationId),
+      ),
+      ...teamTools(() => this.server ?? null),
       ...FILE_INDEX_TOOLS,
       webSearchTool(() => this.webHttp),
       ...webHttpTools(() => this.webHttp),
@@ -272,7 +282,8 @@ export class Harness {
     // Outils du navigateur et des captures : seulement si l'hôte les fournit réellement.
     // Navigateur intégré et bureau : interface de bureau requise ; Chrome du poste (chrome__*) : non.
     // Lecture des images et vidéos : rendu par l'interface de bureau.
-    this.tools.hostFilter = (t) => !(t.family === 'browser' || t.family === 'desktop' || t.family === 'media') || t.name.startsWith('chrome__') || this.hostBridge !== null;
+    // Base de connaissance de l'équipe : seulement quand le poste est connecté à un serveur Monolith.
+    this.tools.hostFilter = (t) => (!(t.family === 'browser' || t.family === 'desktop' || t.family === 'media') || t.name.startsWith('chrome__') || this.hostBridge !== null) && (t.family !== 'team' || this.server?.connected() === true);
     this.terminals = new TerminalManager(this.events);
     this.questions = new QuestionBroker(this.events);
     this.loopGate = new LoopGate(this.events);
@@ -307,6 +318,7 @@ export class Harness {
       chrome: this.chrome,
       customSkills: (roots, settings) => discoverSkills(this.layout.skills, roots, settings),
       vision: { cached: (id) => this.studio.cachedDescription(id), ensure: (id, signal) => this.studio.ensureDescription(id, signal) },
+      server: { collabPrompt: (c) => this.server.collabPrompt(c), teamPrompt: (st) => this.server.teamPrompt(st) },
     });
     this.subagents = new SubagentService({
       conversations: this.conversations,
@@ -365,6 +377,22 @@ export class Harness {
       this.maintenanceTimer = setInterval(runMaintenance, 86_400_000);
       this.maintenanceTimer.unref?.();
     }
+    this.server = new ServerClient({
+      db: this.db,
+      events: this.events,
+      logger: this.logger,
+      secrets: this.secrets,
+      settings: this.settings,
+      providers: this.providers,
+      permissions: this.permissions,
+      conversations: this.conversations,
+      messages: this.messages,
+      usage: this.usage,
+      generation: () => this.generation,
+      host: options.host,
+      notify: (title, body) => void this.notifications.add('info', title, body),
+    });
+    if (!this.db.info.readOnly && !options.offlineServer) this.server.start();
     this.history = new HistoryService({
       db: this.db,
       events: this.events,
@@ -437,6 +465,7 @@ export class Harness {
     await this.desktop?.dispose();
     this.updates.dispose();
     this.localAi.dispose();
+    this.server.dispose();
     this.db.close();
     this.logger.info('app', 'Moteur arrêté');
   }
@@ -787,6 +816,22 @@ export class Harness {
         const lines = r.stdout.split('\n').filter(Boolean);
         return { current: lines.find((l) => l.startsWith('*'))?.slice(1) ?? null, branches: lines.map((l) => l.slice(1)) };
       },
+      'server.status': () => this.server.status(),
+      'server.connect': (p) => this.server.connect(p),
+      'server.disconnect': () => this.server.disconnect(),
+      'server.setSpace': (p) => this.server.setSpace(p.spaceId),
+      'server.refresh': () => this.server.refresh(),
+      'server.people': () => this.server.people(),
+      'server.kb.tree': () => this.server.kbTree(),
+      'server.kb.read': (p) => this.server.kbRead(p.root, p.path),
+      'server.kb.search': (p) => this.server.kbSearch(p.query),
+      'server.memories.list': (p) => this.server.memories(p?.query),
+      'server.memories.share': (p) => this.server.shareMemory(p, (id) => this.memory.get(id)),
+      'server.memories.dismiss': (p) => this.server.dismissSuggestion(p.suggestionId),
+      'server.memories.delete': (p) => this.server.deleteMemory(p.id),
+      'server.collab.share': (p) => this.server.share(p.conversationId, p),
+      'server.collab.update': (p) => this.server.updateShare(p.conversationId, p),
+      'server.collab.stop': (p) => this.server.stopShare(p.conversationId),
       'memory.list': (p) => this.memory.list(p ?? {}),
       'memory.get': (p) => this.memory.get(p.id),
       'memory.save': (p) => this.memory.save(p, { source: 'user' }),
@@ -935,7 +980,7 @@ export class Harness {
 
       'messages.list': (p) => this.messages.list(p.conversationId),
 
-      'chat.send': (p) => this.generation.send(p.conversationId, p.input),
+      'chat.send': async (p) => (await this.server.intercept(p.conversationId, p.input?.text ?? '', p.input?.attachmentIds)) ?? this.generation.send(p.conversationId, p.input),
       'chat.cancel': (p) => ({ cancelled: this.generation.cancel(p.conversationId) }),
       'chat.active': () => this.generation.list(),
 

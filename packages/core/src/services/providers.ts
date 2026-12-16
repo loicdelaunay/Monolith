@@ -16,6 +16,7 @@ import {
   type ProviderPreset,
   type ProviderTestInput,
   type ReasoningLevel,
+  type SharedProviderInfo,
   KINDS_WITHOUT_BASE_URL,
   sortLevels,
 } from '@monolith/contracts';
@@ -39,6 +40,7 @@ interface ProviderRow {
   sort_order: number;
   created_at: string;
   updated_at: string;
+  managed_json?: string | null;
 }
 
 interface ModelRow {
@@ -172,7 +174,22 @@ function cleanCapabilities(c: Partial<ModelCapabilities> | undefined): ModelCapa
   };
 }
 
+/** Liaison au serveur Monolith pour les fournisseurs partagés (relais et jeton de session). */
+export interface ManagedLink {
+  /** Adresse de relais du fournisseur partagé. */
+  relayUrl(sharedId: number): string;
+  /** Jeton de session du poste (envoyé à la place de la clé ; le serveur ajoute la sienne). */
+  token(): Promise<string | null>;
+  /** Fournisseur inutilisable selon la configuration du serveur : raison, sinon null. */
+  blockReason(provider: Pick<Provider, 'managed'>): string | null;
+}
+
+const MANAGED = 'Fournisseur partagé par le serveur Monolith : il se modifie dans l’administration du serveur.';
+
 export class ProviderService {
+  /** Serveur Monolith connecté (fournisseurs partagés) ; null sans serveur. */
+  managed: ManagedLink | null = null;
+
   constructor(
     private readonly db: Database,
     private readonly events: EventBus,
@@ -243,8 +260,70 @@ export class ProviderService {
     return this.get(id);
   }
 
+  private requireLocal(id: Id): void {
+    if (this.row(id).managed_json) throw new HarnessError('invalid_argument', MANAGED);
+  }
+
+  /** Fournisseur partagé par le serveur : créé ou mis à jour (nom, type, modèles proposés). */
+  upsertManaged(server: string, info: SharedProviderInfo): Provider {
+    const existing = this.db.all<ProviderRow>('SELECT * FROM providers WHERE managed_json IS NOT NULL').find((r) => json<{ sharedId?: number; server?: string }>(r.managed_json ?? null, {}).sharedId === info.id && json<{ server?: string }>(r.managed_json ?? null, {}).server === server);
+    const t = now();
+    const managed = JSON.stringify({ sharedId: info.id, server });
+    let id: Id;
+    if (existing) {
+      id = existing.id;
+      this.db.run('UPDATE providers SET name = ?, kind = ?, preset = ?, managed_json = ?, updated_at = ? WHERE id = ?', info.name, info.kind, info.preset || existing.preset, managed, t, id);
+    } else {
+      const max = this.db.get<{ m: number | null }>('SELECT MAX(sort_order) AS m FROM providers')?.m ?? 0;
+      id = this.db.run(
+        'INSERT INTO providers (name, kind, preset, base_url, options_json, enabled, sort_order, created_at, updated_at, managed_json) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)',
+        info.name,
+        info.kind,
+        info.preset || info.kind,
+        '',
+        JSON.stringify(DEFAULT_PROVIDER_OPTIONS),
+        max + 1,
+        t,
+        t,
+        managed,
+      ).lastInsertRowid;
+    }
+    // Modèles proposés : capacités du serveur complétées par la table documentée ; choix et alias locaux conservés.
+    const before = new Map(this.get(id).models.map((m) => [m.id, m]));
+    const models: ProviderModel[] = info.models.map((m) => ({
+      id: m.id,
+      label: m.label,
+      alias: before.get(m.id)?.alias ?? null,
+      enabled: before.get(m.id)?.enabled ?? true,
+      contextWindow: m.contextWindow,
+      maxOutputTokens: m.maxOutputTokens,
+      source: 'catalog' as const,
+      capabilities: withKnownLevels(info.preset, m.id, m.capabilities),
+    }));
+    this.saveModels(id, models);
+    return this.get(id);
+  }
+
+  /** Retire les fournisseurs partagés qui ne sont plus proposés (ou tous, à la déconnexion). */
+  removeManaged(keep: Id[] = []): Id[] {
+    const ids = this.db.all<{ id: number }>('SELECT id FROM providers WHERE managed_json IS NOT NULL').map((r) => r.id).filter((id) => !keep.includes(id));
+    if (!ids.length) return [];
+    this.db.transaction(() => {
+      for (const id of ids) this.db.run('DELETE FROM providers WHERE id = ?', id);
+    });
+    this.changed();
+    return ids;
+  }
+
+  /** Signale un changement des fournisseurs (configuration du serveur appliquée). */
+  notify(): void {
+    this.changed();
+  }
+
   update(id: Id, patch: ProviderPatch): Provider {
     const row = this.row(id);
+    // Fournisseur partagé : seule l'activation locale (présence dans le chat) se change ici.
+    if (row.managed_json && (patch.name !== undefined || patch.baseUrl !== undefined || patch.options !== undefined)) throw new HarnessError('invalid_argument', MANAGED);
     const current = this.get(id);
     this.db.run(
       'UPDATE providers SET name = ?, base_url = ?, enabled = ?, options_json = ?, updated_at = ? WHERE id = ?',
@@ -261,6 +340,7 @@ export class ProviderService {
 
   /** Duplique la connexion et ses modèles ; la clé est recopiée (chiffrée sous un nouvel identifiant). */
   async duplicate(id: Id): Promise<Provider> {
+    this.requireLocal(id);
     const src = this.get(id);
     const row = this.row(id);
     const key = row.secret_id ? await this.secrets.get(row.secret_id).catch(() => null) : null;
@@ -278,6 +358,7 @@ export class ProviderService {
   }
 
   delete(id: Id): void {
+    this.requireLocal(id);
     const row = this.row(id);
     this.db.transaction(() => {
       this.db.run('DELETE FROM providers WHERE id = ?', id);
@@ -293,13 +374,14 @@ export class ProviderService {
   }
 
   async setKey(id: Id, apiKey: string): Promise<Provider> {
-    this.row(id);
+    this.requireLocal(id);
     await this.storeKey(id, validateSecret(this.get(id).kind, apiKey));
     this.changed();
     return this.get(id);
   }
 
   clearKey(id: Id): Provider {
+    this.requireLocal(id);
     const row = this.row(id);
     this.db.transaction(() => {
       this.db.run('UPDATE providers SET secret_id = NULL, updated_at = ? WHERE id = ?', now(), id);
@@ -316,8 +398,20 @@ export class ProviderService {
   }
 
   setModels(id: Id, models: ProviderModel[]): Provider {
-    this.row(id);
+    const row = this.row(id);
     if (!Array.isArray(models)) throw new HarnessError('invalid_argument', 'Liste de modèles attendue');
+    // Fournisseur partagé : la liste vient du serveur ; seuls le choix (présence dans le chat) et l'alias changent ici.
+    if (row.managed_json) {
+      const offered = new Map(this.get(id).models.map((m) => [m.id, m]));
+      models = [...offered.values()].map((m) => {
+        const wanted = models.find((x) => x.id === m.id);
+        return wanted ? { ...m, enabled: wanted.enabled !== false, alias: wanted.alias ?? null } : m;
+      });
+    }
+    return this.saveModels(id, models);
+  }
+
+  private saveModels(id: Id, models: ProviderModel[]): Provider {
     const t = now();
     const seen = new Set<string>();
     this.db.transaction(() => {
@@ -352,6 +446,14 @@ export class ProviderService {
     const provider = this.get(id);
     const adapter = this.adapters.get(provider.kind);
     if (!adapter) throw new HarnessError('unavailable', `Le type de connexion « ${provider.kind} » n’est pas disponible dans cette version`);
+    if (provider.blocked) throw new HarnessError('permission_denied', provider.blocked);
+    if (provider.managed) {
+      // Fournisseur partagé : requêtes au relais du serveur, avec le jeton de session du poste.
+      if (!this.managed) throw new HarnessError('unavailable', 'Fournisseur partagé par un serveur Monolith : reconnectez ce poste au serveur (Réglages › Serveur).');
+      const token = await this.managed.token();
+      if (!token) throw new HarnessError('provider_auth', 'Session du serveur Monolith expirée : reconnectez-vous (Réglages › Serveur).');
+      return { provider, adapter, conn: { kind: provider.kind, baseUrl: this.managed.relayUrl(provider.managed.sharedId), apiKey: token, options: provider.options } };
+    }
     const apiKey = row.secret_id ? await this.secrets.get(row.secret_id) : null;
     return { provider, adapter, conn: { kind: provider.kind, baseUrl: provider.baseUrl, apiKey, options: provider.options } };
   }
@@ -371,6 +473,7 @@ export class ProviderService {
   }
 
   async fetchCatalog(id: Id, signal: AbortSignal): Promise<CatalogModel[]> {
+    this.requireLocal(id);
     const { adapter, conn, provider } = await this.connection(id);
     const catalog = await adapter.listModels(conn, signal);
     return catalog.map((m) => ({ ...m, capabilities: withKnownLevels(provider.preset, m.id, m.capabilities) }));
@@ -472,7 +575,11 @@ export class ProviderService {
     // Secret absent : supprimé avec une clé maître illisible remplacée, la clé est à ressaisir.
     const hasKey = r.secret_id !== null && this.secrets.has(r.secret_id);
     const keyUnreadable = hasKey && this.secrets.unreadable;
+    const managed = r.managed_json ? json<{ sharedId: number; server: string } | null>(r.managed_json, null) : null;
+    const blocked = this.managed ? this.managed.blockReason({ managed }) : managed ? 'Fournisseur partagé par un serveur Monolith auquel ce poste n’est plus connecté.' : null;
     return {
+      managed,
+      blocked,
       id: r.id,
       name: r.name,
       kind: r.kind as ProviderKind,

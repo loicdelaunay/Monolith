@@ -160,6 +160,8 @@ export interface GenerationDeps {
   customSkills?: (roots: string[], settings: Settings) => CustomSkill[];
   /** Vision de secours (modèle de la conversation sans vision). */
   vision?: { cached(attachmentId: Id): string | null; ensure(attachmentId: Id, signal: AbortSignal): Promise<string> };
+  /** Serveur Monolith : conversation à plusieurs (auteurs) et base de connaissance de l'équipe. */
+  server?: { collabPrompt(conversation: Conversation): { section: string; selfName: string } | null; teamPrompt(settings: Settings): string | null };
 }
 
 /**
@@ -233,6 +235,15 @@ export class GenerationRunner {
     return this.start(conversationId, [{ text, attachments, origin: 'direct' }], true);
   }
 
+  /**
+   * Réponse de l'IA à l'historique tel qu'il est, sans nouveau message de l'utilisateur (message d'un participant
+   * d'une conversation à plusieurs, déjà ajouté).
+   */
+  async reply(conversationId: Id): Promise<SendResult> {
+    if (this.active.has(conversationId) || this.starting.has(conversationId)) throw new HarnessError('busy', 'Une génération est déjà en cours dans cette conversation');
+    return this.start(conversationId, [], false);
+  }
+
   /** Envoie le premier élément de la file (automatiquement après une génération terminée, ou à la demande). */
   async sendNext(conversationId: Id): Promise<SendResult> {
     if (this.active.has(conversationId)) throw new HarnessError('busy', 'Une génération est déjà en cours dans cette conversation');
@@ -298,6 +309,7 @@ export class GenerationRunner {
   private async prepare(conversationId: Id): Promise<JobContext> {
     const { conversations, settings, providers, projects } = this.deps;
     const conversation = conversations.get(conversationId);
+    if (conversation.collab?.role === 'participant') throw new HarnessError('invalid_argument', `Conversation partagée par ${conversation.collab.ownerName} : l’IA répond depuis son poste.`);
     // Skills imposés (/skill-<id>) : activés pour cette conversation, même désactivés dans les réglages.
     const base = settings.get();
     const forcedBuiltIn = conversation.forcedSkills.filter((n) => this.isBuiltInSkill(n));
@@ -385,8 +397,8 @@ export class GenerationRunner {
     const assistant = messages.create({ conversationId, role: 'assistant', status: 'streaming', parts: [], snapshot: ctx.snapshot });
     events.emit('message.added', { message: assistant });
     if (clearDraft) conversations.saveDraft(conversationId, '', []);
-    const first = inputs[0]!;
-    if (ctx.conversation.titleSource === 'default') conversations.setAutoTitle(conversationId, provisionalTitle(first.text || first.attachments.map((a) => a.name).join(', ')));
+    const first = inputs[0];
+    if (first && ctx.conversation.titleSource === 'default') conversations.setAutoTitle(conversationId, provisionalTitle(first.text || first.attachments.map((a) => a.name).join(', ')));
 
     const job: Job = {
       conversationId,
@@ -526,6 +538,7 @@ export class GenerationRunner {
       vision: ctx.caps?.vision ?? null,
       ...(this.deps.vision && ctx.settings.studio.visionFallback ? { describe: (id: number) => this.deps.vision!.cached(id) } : {}),
       compactedUpToSeq: latest?.upToSeq ?? null,
+      speakers: this.deps.server?.collabPrompt(conversation) ?? null,
       // Limite apprise d'un refus du fournisseur ; sinon les images les plus récentes seulement.
       imageLimit: ctx.caps?.maxImages != null ? { max: ctx.caps.maxImages, strict: true } : { max: DEFAULT_MAX_IMAGES, strict: false, ...(IMAGE_BATCH_PRESETS.has(ctx.provider.preset) ? { step: DEFAULT_MAX_IMAGES } : {}) },
     });
@@ -573,6 +586,10 @@ export class GenerationRunner {
     const out: string[] = [];
     const s = ctx.settings;
     if (this.deps.memory && s.memory.forcedRead && (s.skills.enabled.memory ?? true)) out.push(this.memoryBlock(ctx, conversationId));
+    const collab = this.deps.server?.collabPrompt(ctx.conversation);
+    if (collab) out.push(collab.section);
+    const team = ctx.tools.some((t) => t.family === 'team') ? this.deps.server?.teamPrompt(s) : null;
+    if (team) out.push(team);
     if ((s.subagents.mode === 'forced' || ctx.conversation.orchestration) && ctx.tools.some((t) => t.name === 'delegate_tasks')) {
       out.push('Délégation : découpe le travail en sous-tâches indépendantes et confie-les à des sous-agents avec delegate_tasks (en parallèle quand c’est possible), puis synthétise leurs rapports.');
     }

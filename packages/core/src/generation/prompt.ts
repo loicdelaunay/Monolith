@@ -113,6 +113,8 @@ export interface HistoryOptions {
    * annoncée par le fournisseur), en dernier recours.
    */
   imageLimit?: ImageLimit | null;
+  /** Conversation à plusieurs : chaque message humain est préfixé par le nom de son auteur (selfName : utilisateur du poste). */
+  speakers?: { selfName: string } | null;
 }
 
 /**
@@ -171,8 +173,10 @@ export function buildHistory(messages: Message[], options?: HistoryOptions): His
     if (options?.compactedUpToSeq != null && m.seq <= options.compactedUpToSeq) continue;
     if (m.role === 'user') {
       const parts: ContentPart[] = [];
-      const text = m.parts.filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('');
-      if (text.trim()) parts.push({ type: 'text', text });
+      const raw = m.parts.filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('');
+      const speaker = options?.speakers && m.id > 0 ? (m.author?.name ?? options.speakers.selfName) : null;
+      const text = speaker ? `[${speaker}] ${raw}` : raw;
+      if (raw.trim() || speaker) parts.push({ type: 'text', text });
       if (options) {
         for (const p of m.parts) {
           if (p.type !== 'attachment') continue;

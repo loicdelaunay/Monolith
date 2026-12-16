@@ -9,6 +9,7 @@ import {
   type MessageRole,
   type MessageStatus,
   type MessageUsage,
+  type MessageAuthor,
 } from '@monolith/contracts';
 import { json, type Database } from '../storage/database.ts';
 import { now } from '../util.ts';
@@ -58,8 +59,15 @@ export class MessageService {
     parts: MessagePart[];
     snapshot?: GenerationSnapshot | null;
     origin?: MessageOrigin;
+    /** Conversation à plusieurs : auteur du message humain et identifiant du message sur le serveur. */
+    author?: MessageAuthor | null;
+    remoteId?: number | null;
   }): Message {
     const seq = (this.db.get<{ m: number | null }>('SELECT MAX(seq) AS m FROM messages WHERE conversation_id = ?', input.conversationId)?.m ?? 0) + 1;
+    const meta: MessageMeta = {};
+    if (input.origin && input.origin !== 'direct') meta.origin = input.origin;
+    if (input.author) meta.author = input.author;
+    if (input.remoteId) meta.remoteId = input.remoteId;
     const { lastInsertRowid } = this.db.run(
       'INSERT INTO messages (conversation_id, seq, role, status, parts_json, text, snapshot_json, meta_json, created_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       input.conversationId,
@@ -69,11 +77,35 @@ export class MessageService {
       JSON.stringify(input.parts),
       searchableText(input.parts),
       input.snapshot ? JSON.stringify(input.snapshot) : null,
-      input.origin && input.origin !== 'direct' ? JSON.stringify({ origin: input.origin }) : null,
+      Object.keys(meta).length ? JSON.stringify(meta) : null,
       now(),
       input.status === 'streaming' ? null : now(),
     );
     return this.get(lastInsertRowid);
+  }
+
+  /** Identifiant du message sur le serveur (conversation à plusieurs). */
+  remoteId(id: Id): number | null {
+    const row = this.db.get<{ meta_json: string | null }>('SELECT meta_json FROM messages WHERE id = ?', id);
+    return json<MessageMeta>(row?.meta_json ?? null, {}).remoteId ?? null;
+  }
+
+  setRemoteId(id: Id, remoteId: number): void {
+    const row = this.db.get<{ meta_json: string | null }>('SELECT meta_json FROM messages WHERE id = ?', id);
+    if (!row) return;
+    this.db.run('UPDATE messages SET meta_json = ? WHERE id = ?', JSON.stringify({ ...json<MessageMeta>(row.meta_json, {}), remoteId }), id);
+  }
+
+  /** Message local correspondant à un message du serveur. */
+  findRemote(conversationId: Id, remoteId: number): Message | null {
+    const row = this.db.get<MessageRow>("SELECT * FROM messages WHERE conversation_id = ? AND json_extract(meta_json, '$.remoteId') = ?", conversationId, remoteId);
+    return row ? map(row) : null;
+  }
+
+  /** Copie d'un participant : contenu et état d'un message reçu du serveur. */
+  replaceRemote(id: Id, parts: MessagePart[], status: MessageStatus): Message {
+    this.db.run('UPDATE messages SET parts_json = ?, text = ?, status = ?, completed_at = COALESCE(completed_at, ?) WHERE id = ?', JSON.stringify(parts), searchableText(parts), status, status === 'streaming' ? null : now(), id);
+    return this.get(id);
   }
 
   /** Met à jour l'instantané (résolution du niveau de réflexion après un repli). */
@@ -149,13 +181,21 @@ export class MessageService {
   }
 }
 
+interface MessageMeta {
+  origin?: MessageOrigin;
+  author?: MessageAuthor;
+  remoteId?: number;
+}
+
 function map(r: MessageRow): Message {
+  const meta = json<MessageMeta>(r.meta_json, {});
   return {
     id: r.id,
     conversationId: r.conversation_id,
     seq: r.seq,
     role: r.role as MessageRole,
-    origin: json<{ origin?: MessageOrigin }>(r.meta_json, {}).origin ?? 'direct',
+    origin: meta.origin ?? 'direct',
+    ...(meta.author ? { author: meta.author } : {}),
     status: r.status as MessageStatus,
     parts: json<MessagePart[]>(r.parts_json, []),
     snapshot: json<GenerationSnapshot | null>(r.snapshot_json, null),

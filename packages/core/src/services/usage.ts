@@ -26,26 +26,12 @@ export class UsageService {
   }
 
   list(limit: number): UsageRecord[] {
-    return this.db
-      .all<Record<string, unknown>>('SELECT * FROM usage ORDER BY id DESC LIMIT ?', limit)
-      .map((r) => ({
-        id: r.id as number,
-        kind: r.kind as UsageRecord['kind'],
-        conversationId: (r.conversation_id as number | null) ?? null,
-        projectId: (r.project_id as number | null) ?? null,
-        providerId: (r.provider_id as number | null) ?? null,
-        providerName: r.provider_name as string,
-        model: r.model as string,
-        startedAt: r.started_at as string,
-        finishedAt: (r.finished_at as string | null) ?? null,
-        firstTokenMs: (r.first_token_ms as number | null) ?? null,
-        inputTokens: (r.input_tokens as number | null) ?? null,
-        outputTokens: (r.output_tokens as number | null) ?? null,
-        cachedInputTokens: (r.cached_input_tokens as number | null) ?? null,
-        reasoningTokens: (r.reasoning_tokens as number | null) ?? null,
-        estimated: r.estimated === 1,
-        status: r.status as UsageRecord['status'],
-      }));
+    return this.db.all<Record<string, unknown>>('SELECT * FROM usage ORDER BY id DESC LIMIT ?', limit).map(mapUsage);
+  }
+
+  /** Enregistrements postérieurs à `afterId`, du plus ancien au plus récent (envoi des compteurs au serveur). */
+  since(afterId: Id, limit: number): UsageRecord[] {
+    return this.db.all<Record<string, unknown>>('SELECT * FROM usage WHERE id > ? ORDER BY id LIMIT ?', afterId, limit).map(mapUsage);
   }
 
   finish(id: Id, end: UsageEnd): void {
@@ -62,4 +48,25 @@ export class UsageService {
       id,
     );
   }
+}
+
+function mapUsage(r: Record<string, unknown>): UsageRecord {
+  return {
+    id: r.id as number,
+    kind: r.kind as UsageRecord['kind'],
+    conversationId: (r.conversation_id as number | null) ?? null,
+    projectId: (r.project_id as number | null) ?? null,
+    providerId: (r.provider_id as number | null) ?? null,
+    providerName: r.provider_name as string,
+    model: r.model as string,
+    startedAt: r.started_at as string,
+    finishedAt: (r.finished_at as string | null) ?? null,
+    firstTokenMs: (r.first_token_ms as number | null) ?? null,
+    inputTokens: (r.input_tokens as number | null) ?? null,
+    outputTokens: (r.output_tokens as number | null) ?? null,
+    cachedInputTokens: (r.cached_input_tokens as number | null) ?? null,
+    reasoningTokens: (r.reasoning_tokens as number | null) ?? null,
+    estimated: r.estimated === 1,
+    status: r.status as UsageRecord['status'],
+  };
 }

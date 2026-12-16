@@ -8,6 +8,7 @@ import {
   type PermissionRequest,
   type PermissionRule,
   type PermissionScope,
+  type PolicyRule,
   type ToolEffect,
 } from '@monolith/contracts';
 import type { Database } from '../storage/database.ts';
@@ -94,6 +95,8 @@ interface Pending {
  */
 export class PermissionEngine {
   private readonly pending = new Map<string, Pending>();
+  /** Règles imposées par le serveur Monolith : évaluées avant celles du poste. */
+  serverRules: () => PolicyRule[] = () => [];
 
   constructor(
     private readonly db: Database,
@@ -140,6 +143,23 @@ export class PermissionEngine {
   evaluate(q: PermissionQuery, policy: PermissionPolicy): Evaluation {
     if (q.effects.every((e) => e === 'interact')) return { decision: 'allow', source: 'automatic', ruleId: null, scope: null, reason: 'Interaction avec l’utilisateur, sans effet sur le système.' };
     if (policy === 'deny_all') return { decision: 'deny', source: 'policy', ruleId: null, scope: null, reason: 'Politique « Refuser tout ».' };
+
+    // Règles du serveur : un refus l'emporte, sinon la plus spécifique décide ; les règles du poste ne s'appliquent pas.
+    const imposed = this.serverRules().filter((r) => {
+      if (r.tool !== '*' && r.tool !== q.tool) return false;
+      if (r.family !== '*' && r.family !== q.family) return false;
+      if (!r.resource) return true;
+      const re = globToRegExp(r.resource);
+      return q.resources.some((res) => re.test(res) || res.startsWith(r.resource));
+    });
+    if (imposed.length) {
+      const label = (r: PolicyRule) => `Règle du serveur (${r.tool === '*' ? 'tout outil' : r.tool}${r.family !== '*' ? `, famille ${r.family}` : ''}${r.resource ? `, ressource ${r.resource}` : ''})`;
+      const denied = imposed.find((r) => r.decision === 'deny');
+      if (denied) return { decision: 'deny', source: 'policy', ruleId: null, scope: null, reason: `${label(denied)} : refus imposé.` };
+      const weight = (r: PolicyRule) => (r.resource ? 8 : 0) + (r.tool !== '*' ? 4 : 0) + (r.family !== '*' ? 2 : 0);
+      const top = [...imposed].sort((a, b) => weight(b) - weight(a))[0]!;
+      if (!(policy === 'auto' && top.decision === 'allow')) return { decision: top.decision === 'allow' ? 'allow' : 'ask', source: 'policy', ruleId: null, scope: null, reason: label(top) };
+    }
 
     const rows = this.db.all<RuleRow>(
       "SELECT * FROM permission_rules WHERE scope = 'global' OR (scope = 'project' AND project_id IS ?) OR (scope = 'conversation' AND conversation_id = ?)",

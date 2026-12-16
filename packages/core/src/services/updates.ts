@@ -157,7 +157,8 @@ export class UpdateService {
     const found: UpdateRelease[] = [];
     for (const raw of Array.isArray(list) ? list : []) {
       const rel = raw as { draft?: boolean; prerelease?: boolean; tag_name?: string; html_url?: string; body?: string; published_at?: string; assets?: { name?: string; browser_download_url?: string; digest?: string; size?: number }[] };
-      if (rel.draft || !rel.tag_name || (rel.prerelease && !allowPre)) continue;
+      // Releases du serveur (server-v…) : versions distinctes, jamais proposées à l'application.
+      if (rel.draft || !rel.tag_name || !/^v?\d/.test(rel.tag_name) || (rel.prerelease && !allowPre)) continue;
       const version = rel.tag_name.replace(/^v/, '');
       if (compareVersions(version, this.o.current) <= 0) continue;
       const asset = (rel.assets ?? []).find((a) => pattern?.test(a.name ?? '') && typeof a.browser_download_url === 'string' && a.browser_download_url.startsWith(prefix) && /^sha256:[0-9a-f]{64}$/i.test(a.digest ?? '') && (a.size ?? 0) > 0 && (a.size ?? 0) <= MAX_SIZE);

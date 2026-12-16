@@ -1,4 +1,5 @@
 import {
+  type ConversationCollab,
   HarnessError,
   type AttachmentRef,
   type AgentMode,
@@ -42,6 +43,7 @@ interface ConversationRow {
   orchestration: number;
   canvas: number;
   forced_skills_json: string;
+  collab_json: string | null;
 }
 
 const REASONING: ReasoningLevel[] = ['auto', 'smart', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on'];
@@ -290,6 +292,19 @@ export class ConversationService {
     return c;
   }
 
+  /** Conversation à plusieurs : état du partage (null : conversation locale). */
+  setCollab(id: Id, collab: ConversationCollab | null): Conversation {
+    this.db.run('UPDATE conversations SET collab_json = ? WHERE id = ?', collab ? JSON.stringify(collab) : null, id);
+    const c = this.get(id);
+    this.events.emit('conversation.changed', { conversation: c });
+    return c;
+  }
+
+  /** Conversations partagées (propriétaire ou copie d'un participant). */
+  listCollab(): Conversation[] {
+    return this.db.all<ConversationRow>('SELECT * FROM conversations WHERE collab_json IS NOT NULL').map((r) => this.map(r));
+  }
+
   private map(r: ConversationRow): Conversation {
     return {
       id: r.id,
@@ -316,6 +331,7 @@ export class ConversationService {
       orchestration: !!r.orchestration,
       canvas: !!r.canvas,
       forcedSkills: json<string[]>(r.forced_skills_json, []),
+      collab: r.collab_json ? json<ConversationCollab | null>(r.collab_json, null) : null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       lastMessageAt: r.last_message_at,

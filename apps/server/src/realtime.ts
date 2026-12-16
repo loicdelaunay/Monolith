@@ -28,6 +28,7 @@ export class Realtime {
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   private readonly conns = new Set<Conn>();
   private readonly timer: NodeJS.Timeout;
+  private closing = false;
 
   constructor(private readonly h: RealtimeHandlers) {
     this.wss.on('connection', (ws: WebSocket, req: IncomingMessage) => this.accept(ws, req));
@@ -109,7 +110,7 @@ export class Realtime {
     ws.on('close', () => {
       clearTimeout(deadline);
       this.conns.delete(conn);
-      if (conn.session && !this.isOnline(conn.session.user.id)) this.h.presence(conn.session.user.id);
+      if (!this.closing && conn.session && !this.isOnline(conn.session.user.id)) this.h.presence(conn.session.user.id);
     });
     ws.on('error', () => undefined);
   }
@@ -161,6 +162,7 @@ export class Realtime {
   }
 
   close(): void {
+    this.closing = true;
     clearInterval(this.timer);
     for (const c of this.conns) c.ws.terminate();
     this.wss.close();

@@ -366,6 +366,7 @@ export const DEFAULT_SETTINGS: Settings = {
       images: false,
       vision: true,
       assets: true,
+      team: true,
     },
     info: { date: true, system: true, conversation: true },
   },

@@ -668,6 +668,7 @@ export const fr = {
       images: 'Génération d’images',
       vision: 'Vision de secours',
       assets: 'Assets (SVG, pixel art)',
+      team: 'Base de connaissance de l’équipe',
     },
     desc: {
       info: 'Date, système et conversation (catégories ci-dessous).',
@@ -698,6 +699,7 @@ export const fr = {
       images: 'Générer des images avec le modèle configuré dans Outils › Images.',
       vision: 'Outil describe_image : fait décrire une image par le modèle de vision de secours. N’active pas la vision native du modèle de la conversation.',
       assets: 'Créer, lire et exporter des SVG et du pixel art.',
+      team: "Serveur Monolith connecté : recherche et lecture de la base de connaissance (commune et de l’espace) et de la mémoire partagée de l’espace.",
     },
     config: {
       desktop: 'Contrôle du bureau (Windows)',

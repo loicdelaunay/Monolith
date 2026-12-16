@@ -11,6 +11,11 @@ const clone = <T>(v: T): T => structuredClone(v);
  */
 export class SettingsService {
   private cache: Settings | null = null;
+  /**
+   * Réglages imposés par le serveur Monolith (skills, politique d'autorisation) : appliqués à la lecture,
+   * jamais enregistrés sur le poste (ils disparaissent avec la connexion).
+   */
+  enforce: ((s: Settings) => void) | null = null;
 
   constructor(
     private readonly db: Database,
@@ -18,6 +23,18 @@ export class SettingsService {
   ) {}
 
   get(): Settings {
+    const s = this.stored();
+    this.enforce?.(s);
+    return s;
+  }
+
+  /** Configuration imposée modifiée : les interfaces relisent les réglages. */
+  enforcedChanged(): void {
+    this.events.emit('settings.changed', this.get());
+  }
+
+  /** Réglages enregistrés sur le poste, sans ce qu'impose le serveur. */
+  stored(): Settings {
     if (this.cache) return clone(this.cache);
     const rows = this.db.all<{ key: string; value_json: string }>('SELECT key, value_json FROM settings');
     const stored = new Map(rows.map((r) => [r.key, r.value_json]));
@@ -37,14 +54,14 @@ export class SettingsService {
 
   update(patch: SettingsPatch): Settings {
     if (!patch || typeof patch !== 'object') throw new HarnessError('invalid_argument', 'Patch de réglages invalide');
-    const next = this.get();
+    const next = this.stored();
     const touched: SettingsSection[] = [];
     for (const [section, values] of Object.entries(patch) as [SettingsSection, Record<string, unknown>][]) {
       if (!(section in DEFAULT_SETTINGS) || !values || typeof values !== 'object') continue;
       this.merge(next, section, values);
       touched.push(section);
     }
-    if (touched.length === 0) return next;
+    if (touched.length === 0) return this.get();
     const now = new Date().toISOString();
     this.db.transaction(() => {
       for (const section of touched) {
@@ -57,8 +74,9 @@ export class SettingsService {
       }
     });
     this.cache = next;
-    this.events.emit('settings.changed', clone(next));
-    return clone(next);
+    const effective = this.get();
+    this.events.emit('settings.changed', effective);
+    return effective;
   }
 
   reset(section?: SettingsSection): Settings {
