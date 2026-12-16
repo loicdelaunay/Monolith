@@ -1,0 +1,30 @@
+.auth {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.auth .card {
+  width: min(420px, 100%);
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.auth .logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.auth h1 {
+  font-size: 20px;
+}
+.auth p {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+.auth .error {
+  color: var(--danger);
+  margin: 4px 0 8px;
+}

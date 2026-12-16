@@ -5,6 +5,11 @@
 # La release est publiée comme version normale (« Latest »), préversions 3.0.0-alpha.N comprises ;
 # la case `prerelease` la marque pre-release à la place. Les notes viennent du CHANGELOG.
 # Le tag v<version> est créé sur le commit construit ; une version déjà publiée n'est jamais remplacée.
+#
+# Serveur : son empreinte (bundle et interface web construits, sans le numéro de version) est comparée
+# à celle de la dernière release server-v*. Si elle diffère (une modification touche le serveur), les
+# exécutables autonomes Windows et Linux sont construits et publiés dans une release séparée
+# server-v<version>, jamais marquée « Latest » (l'application garde ce statut).
 name: Release
 on:
   push:
@@ -20,6 +25,11 @@ on:
         description: 'Marquer comme pre-release (sinon : release normale, « Latest »)'
         type: boolean
         default: false
+      server:
+        description: 'Serveur : auto (publié si une modification le touche), force (toujours), skip (jamais)'
+        type: choice
+        options: [auto, force, skip]
+        default: auto
 
 permissions:
   contents: read
@@ -66,9 +76,66 @@ jobs:
           path: upload/
           if-no-files-found: error
 
+  # Le serveur est-il touché depuis sa dernière release ? (empreinte du serveur construit)
+  server-check:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.fp.outputs.changed }}
+      fingerprint: ${{ steps.fp.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @monolith/server
+      - id: fp
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.server || 'auto' }}
+        run: |
+          FP=$(node apps/server/scripts/fingerprint.mjs)
+          LAST=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '[.[] | select((.tag_name | startswith("server-v")) and (.draft | not))][0].body // ""' | grep -oE 'server-fingerprint: [0-9a-f]{64}' | head -1 | cut -d' ' -f2 || true)
+          echo "fingerprint=${FP}" >> "$GITHUB_OUTPUT"
+          if [ "${MODE}" = "skip" ]; then CHANGED=false
+          elif [ "${MODE}" = "force" ] || [ "${FP}" != "${LAST}" ]; then CHANGED=true
+          else CHANGED=false; fi
+          echo "changed=${CHANGED}" >> "$GITHUB_OUTPUT"
+          echo "Empreinte du serveur : ${FP} (dernière publiée : ${LAST:-aucune}) → publication : ${CHANGED}"
+
+  # Exécutables autonomes du serveur (Node SEA), testés au démarrage (--version) sur chaque plateforme.
+  server-package:
+    needs: server-check
+    if: ${{ needs.server-check.outputs.changed == 'true' }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run sea -w @monolith/server
+      - name: Rassembler l'exécutable
+        shell: bash
+        run: |
+          mkdir -p upload
+          find apps/server/dist -maxdepth 1 -type f -name 'MonolithHarness-Server-v*' -exec cp {} upload/ \;
+          test -n "$(ls upload)" || { echo 'Exécutable du serveur absent.' >&2; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.os }}
+          path: upload/
+          if-no-files-found: error
+
   release:
-    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == 'publish' || inputs.release == 'draft' }}
-    needs: package
+    if: ${{ always() && needs.package.result == 'success' && needs.server-package.result != 'failure' && needs.server-package.result != 'cancelled' && (startsWith(github.ref, 'refs/tags/v') || inputs.release == 'publish' || inputs.release == 'draft') }}
+    needs: [package, server-check, server-package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -100,7 +167,7 @@ jobs:
             gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${ID}"
             echo "Brouillon précédent de ${TAG} supprimé (${ID})."
           done
-          mkdir -p upload && find dist-all -type f ! -name SHA256SUMS.txt -exec cp {} upload/ \;
+          mkdir -p upload && find dist-all -path 'dist-all/server-*' -prune -o -type f ! -name SHA256SUMS.txt -exec cp {} upload/ \;
           test -n "$(find upload -name '*-win-x64.zip')" || { echo 'Paquet Windows absent.' >&2; exit 1; }
           node scripts/prepare-release.mjs upload
           # Notes : section de la version dans le CHANGELOG.
@@ -112,3 +179,39 @@ jobs:
           # Tag créé sur le commit construit (et non sur la tête de la branche au moment de la publication).
           gh release create "${TAG}" upload/* --target "${GITHUB_SHA}" --title "Monolith Harness ${VERSION}" --notes-file notes.md ${FLAGS}
           echo "Release ${TAG} créée (mode ${MODE}, options :${FLAGS:- aucune})."
+
+      - name: Créer la release du serveur
+        if: ${{ needs.server-check.outputs.changed == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.release || 'publish' }}
+          PRERELEASE: ${{ inputs.prerelease && 'true' || 'false' }}
+          FINGERPRINT: ${{ needs.server-check.outputs.fingerprint }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="server-v${VERSION}"
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" >/dev/null 2>&1; then
+            echo "La release ${TAG} existe déjà : rien n'est remplacé." >&2
+            exit 1
+          fi
+          mkdir -p server-upload && find dist-all -path 'dist-all/server-*' -type f -exec cp {} server-upload/ \;
+          test -n "$(find server-upload -name '*-win-x64.exe')" || { echo 'Exécutable Windows du serveur absent.' >&2; exit 1; }
+          test -n "$(find server-upload -name '*-linux-x64')" || { echo 'Exécutable Linux du serveur absent.' >&2; exit 1; }
+          cp THIRD-PARTY-LICENSES.txt LICENSE server-upload/ 2>/dev/null || true
+          node scripts/prepare-release.mjs server-upload
+          {
+            echo "Serveur Monolith Harness ${VERSION} : exécutables autonomes (aucune installation de Node.js requise)."
+            echo
+            echo "- Windows : \`MonolithHarness-Server-v${VERSION}-win-x64.exe\`"
+            echo "- Linux : \`MonolithHarness-Server-v${VERSION}-linux-x64\`"
+            echo
+            echo "Mise à jour sans Internet : copiez l'exécutable à côté du serveur en ajoutant .update à son nom, puis installez-le depuis l'administration (Serveur)."
+            echo "Empreintes : SHA256SUMS.txt. Documentation : docs/SERVER.md."
+            echo
+            echo "<!-- server-fingerprint: ${FINGERPRINT} -->"
+          } > server-notes.md
+          FLAGS="--latest=false"
+          if [ "${PRERELEASE}" = "true" ]; then FLAGS="${FLAGS} --prerelease"; fi
+          if [ "${GITHUB_REF_TYPE}" != "tag" ] && [ "${MODE}" = "draft" ]; then FLAGS="${FLAGS} --draft"; fi
+          gh release create "${TAG}" server-upload/* --target "${GITHUB_SHA}" --title "Monolith Harness Server ${VERSION}" --notes-file server-notes.md ${FLAGS}
+          echo "Release ${TAG} créée (options : ${FLAGS})."

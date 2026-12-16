@@ -13,7 +13,7 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(next)) {
   process.exit(1);
 }
 
-const manifests = ['package.json', 'packages/contracts/package.json', 'packages/core/package.json', 'apps/desktop/package.json', 'apps/cli/package.json'];
+const manifests = ['package.json', 'packages/contracts/package.json', 'packages/core/package.json', 'apps/desktop/package.json', 'apps/cli/package.json', 'apps/server/package.json'];
 for (const rel of manifests) {
   const path = join(root, rel);
   const pkg = JSON.parse(readFileSync(path, 'utf8'));

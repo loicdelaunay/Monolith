@@ -26,6 +26,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Exécutable autonome du serveur (Node SEA) : construit et lancé (--version) sur Windows et Linux.
+      - run: npm run sea -w @monolith/server -- --no-build
       - run: npm run licenses
 
   # Vérification des paquets Linux (AppImage, deb, tar.gz) sans publication ; non bloquante.

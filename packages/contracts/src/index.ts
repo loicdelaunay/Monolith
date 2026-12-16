@@ -15,3 +15,4 @@ export * from './ops.ts';
 export * from './local.ts';
 export * from './updates.ts';
 export * from './local-ai.ts';
+export * from './server.ts';

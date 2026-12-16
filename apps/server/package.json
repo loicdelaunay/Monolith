@@ -1,0 +1,29 @@
+{
+  "name": "@monolith/server",
+  "version": "3.0.0-alpha.47",
+  "private": true,
+  "type": "module",
+  "description": "Monolith Harness — serveur (comptes, espaces, configuration imposée, clés partagées, base de connaissance, mémoire, conversations à plusieurs)",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && node --disable-warning=ExperimentalWarning dist/server.cjs --data ../../.data/server",
+    "sea": "node scripts/build-sea.mjs",
+    "typecheck": "tsc -p tsconfig.json && vue-tsc -p web/tsconfig.json"
+  },
+  "dependencies": {
+    "@monolith/contracts": "3.0.0-alpha.47",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "@primeuix/themes": "2.0.3",
+    "@types/ws": "8.18.2",
+    "@vitejs/plugin-vue": "6.0.10",
+    "chart.js": "4.6.1",
+    "postject": "1.0.0-alpha.6",
+    "primeicons": "7.0.0",
+    "primevue": "4.5.5",
+    "vite": "8.3.5",
+    "vue": "3.5.44",
+    "vue-tsc": "3.3.13"
+  }
+}
