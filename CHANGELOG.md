@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.48 — 2026-12-16
 
 - **Serveur Monolith** (nouveau, exécutable autonome Windows et Linux, sans Node.js à installer ; documentation : `docs/SERVER.md`).
   - Port de l'interface web et de l'API au choix (5800 par défaut), adresse d'écoute, HTTPS (PEM ou PFX) ou proxy inverse : `data/server.json`, variables `MONOLITH_SERVER_*` ou ligne de commande. Données dans `data/` à côté de l'exécutable. Service systemd sous Linux, tâche au démarrage sous Windows (`install-service`).

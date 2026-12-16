@@ -1,6 +1,6 @@
 {
   "name": "@monolith/server",
-  "version": "3.0.0-alpha.47",
+  "version": "3.0.0-alpha.48",
   "private": true,
   "type": "module",
   "description": "Monolith Harness — serveur (comptes, espaces, configuration imposée, clés partagées, base de connaissance, mémoire, conversations à plusieurs)",
@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json && vue-tsc -p web/tsconfig.json"
   },
   "dependencies": {
-    "@monolith/contracts": "3.0.0-alpha.47",
+    "@monolith/contracts": "3.0.0-alpha.48",
     "ws": "8.23.2"
   },
   "devDependencies": {
