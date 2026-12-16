@@ -2,6 +2,15 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Serveur : installation en service depuis l'administration** (page Service, comme FastBoard).
+  - « Installer et démarrer » : le serveur démarre ensuite tout seul, avec la machine (tâche planifiée sous SYSTEM sous Windows, unité systemd sous Linux, droits administrateur) ou à l'ouverture de la session, et se relance s'il s'arrête.
+  - Le serveur lancé à la main s'arrête et le service prend sa place, avec le même port et les mêmes données ; la page se reconnecte seule.
+  - Sous Windows, un superviseur relance le serveur après un arrêt (attente croissante jusqu'à une minute) et tout de suite après une mise à jour ou un redémarrage demandé. Sous Linux, systemd s'en charge.
+  - État affiché (installé, mode, état rapporté par le système, serveur lancé par le service ou non), boutons Basculer sur le service, Arrêter et Retirer, et pour une installation sans les droits, les fichiers et les commandes à lancer à la main.
+  - Ligne de commande : `install-service [--scope system|user]`, `uninstall-service`, `service-status`.
+
 ## 3.0.0-alpha.48 — 2026-12-16
 
 - **Serveur Monolith** (nouveau, exécutable autonome Windows et Linux, sans Node.js à installer ; documentation : `docs/SERVER.md`).

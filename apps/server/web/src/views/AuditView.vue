@@ -37,6 +37,7 @@ const LABELS: Record<string, string> = {
   'server.update': 'Mise à jour du serveur',
   'server.restart': 'Redémarrage',
   'server.restart.request': 'Redémarrage demandé',
+  'server.service': 'Service',
 };
 </script>
 

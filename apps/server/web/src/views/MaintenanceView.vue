@@ -246,7 +246,7 @@ function restart(): void {
         <label class="row" style="margin-bottom: 14px"><ToggleSwitch v-model="settings.behindProxy" /> Derrière un proxy inverse qui termine HTTPS (en-têtes X-Forwarded-*)</label>
         <Button type="submit" label="Enregistrer" />
       </form>
-      <p class="muted small" style="margin: 14px 0 0">Données : <span class="mono">{{ settings.dataDir }}</span>. Service : <span class="mono">MonolithHarness-Server install-service</span> (systemd sous Linux, tâche au démarrage sous Windows).</p>
+      <p class="muted small" style="margin: 14px 0 0">Données : <span class="mono">{{ settings.dataDir }}</span>. Démarrage automatique et relance : page <a href="#/service">Service</a>.</p>
     </div>
 
     <div v-if="settings" class="card">

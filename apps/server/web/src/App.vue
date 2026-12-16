@@ -16,6 +16,7 @@ import ProvidersView from './views/ProvidersView.vue';
 import KnowledgeView from './views/KnowledgeView.vue';
 import CollabView from './views/CollabView.vue';
 import MaintenanceView from './views/MaintenanceView.vue';
+import ServiceView from './views/ServiceView.vue';
 import AuditView from './views/AuditView.vue';
 import AccountView from './views/AccountView.vue';
 
@@ -47,6 +48,7 @@ const nav = computed(() => {
     { path: '/knowledge', icon: 'pi pi-book', label: 'Base commune', show: admin },
     { path: '/collab', icon: 'pi pi-comments', label: 'Conversations', show: admin },
     { path: '/maintenance', icon: 'pi pi-cog', label: 'Serveur', show: admin },
+    { path: '/service', icon: 'pi pi-power-off', label: 'Service', show: admin },
     { path: '/audit', icon: 'pi pi-history', label: 'Journal', show: admin },
   ];
   return items.filter((i) => i.show);
@@ -55,7 +57,7 @@ const nav = computed(() => {
 const view = computed(() => {
   const r = state.route;
   if (r.startsWith('/spaces/')) return 'space';
-  const map: Record<string, string> = { '/': isAdmin() ? 'dashboard' : 'spaces', '/users': 'users', '/spaces': 'spaces', '/providers': 'providers', '/knowledge': 'knowledge', '/collab': 'collab', '/maintenance': 'maintenance', '/audit': 'audit', '/account': 'account' };
+  const map: Record<string, string> = { '/': isAdmin() ? 'dashboard' : 'spaces', '/users': 'users', '/spaces': 'spaces', '/providers': 'providers', '/knowledge': 'knowledge', '/collab': 'collab', '/maintenance': 'maintenance', '/service': 'service', '/audit': 'audit', '/account': 'account' };
   return map[r] ?? 'spaces';
 });
 
@@ -121,6 +123,7 @@ const initials = (name: string) =>
       <KnowledgeView v-else-if="view === 'knowledge'" />
       <CollabView v-else-if="view === 'collab'" />
       <MaintenanceView v-else-if="view === 'maintenance'" />
+      <ServiceView v-else-if="view === 'service'" />
       <AuditView v-else-if="view === 'audit'" />
       <AccountView v-else-if="view === 'account'" />
     </main>

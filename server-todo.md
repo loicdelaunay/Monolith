@@ -21,7 +21,7 @@ Choix de conception retenus (2026-12-16) :
 | --- | --- | --- |
 | V-04 | Exécution de l'IA sur le serveur | File d'exécution, simultanéité, annulation ; utile aux tâches sans poste et aux conversations dont le propriétaire est hors ligne. |
 | V-05 | Tâches planifiées sans poste | Dépend de V-04 (réutiliser `SchedulerService`). |
-| V-09 | Service Windows | Aujourd'hui une tâche planifiée au démarrage : pas de relance automatique après un arrêt inattendu (un vrai service demanderait un hôte SCM). |
+| V-09 | Service systemd sur une vraie machine | Fichiers et commandes testés, installation réelle non vérifiée (pas de systemd dans l'environnement de développement). |
 | V-09 | Sauvegarde et restauration depuis l'administration | Aujourd'hui : copie du dossier `data/` serveur arrêté. |
 | V-09 | Mise à jour sous Windows | Remplacement de l'exécutable en cours d'exécution et relance vérifiés sous Linux seulement. |
 | — | API décrite en OpenAPI | Les routes sont dans `apps/server/src/app.ts`. |

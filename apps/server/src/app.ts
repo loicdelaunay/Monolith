@@ -11,6 +11,8 @@ import {
   type ServerInfo,
   type ServerMemoryInput,
   type SharedProviderInput,
+  type ServiceAction,
+  type ServiceScope,
   type SpaceRole,
 } from '@monolith/contracts';
 import { createServer as createHttp, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -32,6 +34,7 @@ import { Usage } from './services/usage.ts';
 import { Updates } from './services/updates.ts';
 import { Realtime } from './realtime.ts';
 import type { WebAssets } from './web.ts';
+import { isSupervised, type ServiceManager } from './services/service.ts';
 
 interface Ctx extends RequestContext {
   auth: AuthSession | null;
@@ -46,6 +49,12 @@ export interface AppOptions {
   log?: (line: string) => void;
   /** Redémarrage demandé (mise à jour installée, réglages d'écoute) : fourni par le point d'entrée. */
   restart?: (reason: string) => Promise<void>;
+  /** Installation en service depuis l'administration. */
+  service?: ServiceManager | null;
+  /** Bascule vers le service : ce serveur libère le port, puis `start` démarre le service (sinon il se relance). */
+  takeOver?: (start: () => Promise<boolean>) => Promise<void>;
+  /** Enregistre les réglages d'écoute en vigueur dans server.json (repris par le service). */
+  persistOptions?: () => void;
 }
 
 const COOKIE = 'mh_session';
@@ -614,6 +623,40 @@ export class ServerApp {
         this.audit.log(actorOf(a.user), 'server.settings', '', Object.keys(patch).filter((k) => k !== 'tlsPassphrase').join(', '));
       }
       return { restartRequired: this.restartRequired };
+    });
+
+    r.add('GET', '/api/admin/service', async (ctx) => {
+      this.admin(ctx);
+      if (!this.o.service) throw new HttpError(409, 'unavailable', 'Installation en service indisponible dans ce mode');
+      return this.o.service.status();
+    });
+    r.add('POST', '/api/admin/service', async (ctx) => {
+      const a = this.admin(ctx);
+      const svc = this.o.service;
+      if (!svc) throw new HttpError(409, 'unavailable', 'Installation en service indisponible dans ce mode');
+      const body = await readJson<{ action?: string; scope?: string; dryRun?: boolean }>(ctx.req);
+      const action = body.action as ServiceAction;
+      if (!['install', 'uninstall', 'start', 'stop'].includes(action)) throw badRequest('Action inconnue');
+      const scope: ServiceScope = body.scope === 'user' ? 'user' : 'system';
+      if (body.dryRun) return { ...(await svc.act(action, scope, true)), handover: false };
+      const self = isSupervised();
+      this.audit.log(actorOf(a.user), 'server.service', action, scope === 'system' ? 'démarrage de la machine' : 'ouverture de session');
+      // Arrêt ou retrait du service qui fait tourner ce serveur : la réponse part avant que le processus s'arrête.
+      if (self && (action === 'stop' || action === 'uninstall')) {
+        this.realtime.toAll({ type: 'restarting', reason: action === 'stop' ? 'arrêt du service' : 'retrait du service' });
+        setTimeout(() => void svc.act(action, scope, false, true).catch((e: Error) => this.log(`Service : ${e.message}`)), 300);
+        return { ok: true, dryRun: false, commands: [], output: '', status: await svc.status(), handover: true };
+      }
+      if (action === 'install') this.o.persistOptions?.();
+      // Installer ou démarrer depuis un serveur lancé à la main : le service prend sa place (même port, mêmes données).
+      if ((action === 'install' || action === 'start') && !self && this.o.takeOver) {
+        const r = action === 'install' ? await svc.act('install', scope) : { ok: true, dryRun: false, commands: [], output: '', status: await svc.status() };
+        if (!r.ok) return { ...r, handover: false };
+        this.realtime.toAll({ type: 'restarting', reason: 'passage en service' });
+        setTimeout(() => void this.o.takeOver!(async () => (await svc.act('start', scope, false, false)).ok), 200);
+        return { ...r, handover: true };
+      }
+      return { ...(await svc.act(action, scope)), handover: false };
     });
 
     r.add('GET', '/api/admin/update', async (ctx) => {

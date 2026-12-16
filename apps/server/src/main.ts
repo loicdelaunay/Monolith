@@ -1,14 +1,16 @@
 // Point d'entrée du serveur Monolith (bundle CommonJS, base de l'exécutable autonome Node SEA).
 import { APP_VERSION, SERVER_PROTOCOL } from '@monolith/contracts';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { ensureFile, isLoopback, loadOptions, parseArgs, tlsEnabled, type ServerOptions } from './config.ts';
+import { ensureFile, isLoopback, loadOptions, parseArgs, saveFileOptions, tlsEnabled, type ServerOptions } from './config.ts';
 import { ServerApp } from './app.ts';
 import { isSea } from './services/updates.ts';
 import { webAssets } from './web.ts';
+import { isSupervised, ServiceManager } from './services/service.ts';
+import { RESTART_EXIT_CODE, runSupervisor } from './supervisor.ts';
 
 declare const __dirname: string;
 
@@ -28,8 +30,10 @@ Commandes :
   (aucune)                     démarre le serveur
   reset-password <e-mail>      nouveau mot de passe pour un compte (--password ou saisie)
   create-admin <e-mail>        crée un administrateur (--password, --name)
-  install-service              installe le service (systemd sous Linux, tâche au démarrage sous Windows)
-  uninstall-service            retire le service
+  install-service              installe et démarre le service : relance automatique, démarrage avec la machine
+                               (--scope system, droits administrateur) ou la session (--scope user)
+  uninstall-service            arrête et retire le service
+  service-status               état du service
   --version                    affiche la version
   --help                       affiche cette aide
 
@@ -79,52 +83,30 @@ async function ask(question: string, hidden = false): Promise<string> {
   return answer.trim();
 }
 
-/** Relance l'exécutable (après une mise à jour) : systemd s'en charge, sinon un nouveau processus détaché. */
+/** Relance l'exécutable (mise à jour, redémarrage) : le service s'en charge (superviseur, systemd), sinon un nouveau processus détaché. */
 function relaunch(): void {
-  if (process.env.INVOCATION_ID) process.exit(75);
+  if (isSupervised()) process.exit(RESTART_EXIT_CODE);
   const args = isSea() ? process.argv.slice(2) : process.argv.slice(1);
   const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', cwd: process.cwd(), env: { ...process.env, MONOLITH_SERVER_RELAUNCHED: '1' }, windowsHide: true });
   child.unref();
   process.exit(0);
 }
 
-function serviceCommand(install: boolean, o: ServerOptions): void {
-  const exe = process.execPath;
-  const args = isSea() ? ['--data', o.dataDir] : [resolve(process.argv[1]!), '--data', o.dataDir];
-  if (process.platform === 'linux') {
-    const unit = '/etc/systemd/system/monolith-server.service';
-    if (!install) {
-      execFileSync('systemctl', ['disable', '--now', 'monolith-server'], { stdio: 'inherit' });
-      rmSync(unit, { force: true });
-      execFileSync('systemctl', ['daemon-reload'], { stdio: 'inherit' });
-      console.log('Service monolith-server retiré.');
-      return;
-    }
-    const quote = (s: string) => (/[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
-    writeFileSync(
-      unit,
-      `[Unit]\nDescription=Monolith Harness Server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart=${[exe, ...args].map(quote).join(' ')}\nWorkingDirectory=${dirname(exe)}\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n`,
-    );
-    execFileSync('systemctl', ['daemon-reload'], { stdio: 'inherit' });
-    execFileSync('systemctl', ['enable', '--now', 'monolith-server'], { stdio: 'inherit' });
-    console.log(`Service monolith-server installé et démarré (${unit}). Journal : journalctl -u monolith-server -f`);
-    return;
-  }
-  if (process.platform === 'win32') {
-    const name = 'Monolith Harness Server';
-    if (!install) {
-      execFileSync('schtasks', ['/End', '/TN', name], { stdio: 'ignore' });
-      execFileSync('schtasks', ['/Delete', '/TN', name, '/F'], { stdio: 'inherit' });
-      console.log('Tâche « Monolith Harness Server » retirée.');
-      return;
-    }
-    const command = [exe, ...args].map((s) => `"${s}"`).join(' ');
-    execFileSync('schtasks', ['/Create', '/TN', name, '/TR', command, '/SC', 'ONSTART', '/RU', 'SYSTEM', '/RL', 'HIGHEST', '/F'], { stdio: 'inherit' });
-    execFileSync('schtasks', ['/Run', '/TN', name], { stdio: 'inherit' });
-    console.log('Tâche « Monolith Harness Server » créée : le serveur démarre avec Windows (compte SYSTEM).');
-    return;
-  }
-  throw new Error('Installation du service prise en charge sous Linux (systemd) et Windows seulement.');
+/** Commande qui lance ce serveur (sans --supervise) : exécutable autonome, ou Node et le bundle. */
+function launchCommand(dataDir: string): { file: string; args: string[] } {
+  return isSea() ? { file: process.execPath, args: ['--data', dataDir] } : { file: process.execPath, args: [resolve(process.argv[1]!), '--data', dataDir] };
+}
+
+export function serviceManager(dataDir: string): ServiceManager {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (k.startsWith('MONOLITH_SERVER_') && !['MONOLITH_SERVER_SUPERVISED', 'MONOLITH_SERVER_RELAUNCHED'].includes(k) && v !== undefined) env[k] = v;
+  return new ServiceManager({ launch: launchCommand(dataDir), workDir: dirname(isSea() ? process.execPath : resolve(process.argv[1]!)), dataDir, standalone: isSea(), env });
+}
+
+/** Réglages d'écoute en vigueur enregistrés dans server.json : le service démarre avec la même configuration. */
+function persistOptions(o: ServerOptions): void {
+  const { dataDir: _d, ...rest } = o;
+  saveFileOptions(o.dataDir, rest);
 }
 
 async function main(): Promise<void> {
@@ -142,8 +124,37 @@ async function main(): Promise<void> {
   const o = loadOptions(dataDir, args.flags);
   ensureFile(o);
 
-  if (args.command === 'install-service' || args.command === 'uninstall-service') {
-    serviceCommand(args.command === 'install-service', o);
+  if (args.flags.supervise !== undefined) {
+    runSupervisor(launchCommand(dataDir), join(dataDir, 'logs', 'service.log'), join(dataDir, 'service.pid'));
+    return;
+  }
+
+  if (args.command === 'install-service' || args.command === 'uninstall-service' || args.command === 'service-status') {
+    const service = serviceManager(dataDir);
+    const before = await service.status();
+    if (!before.supported) throw new Error('Installation en service non prise en charge sur ce système.');
+    if (args.command === 'service-status') {
+      console.log(`${before.name} : ${before.installed ? `installé (${before.installedScope === 'system' ? 'démarrage de la machine' : 'ouverture de session'})${before.state ? `, ${before.state}` : ''}` : 'non installé'}`);
+      return;
+    }
+    if (args.command === 'uninstall-service') {
+      const r = await service.act('uninstall', before.installedScope ?? 'system');
+      console.log(r.output || 'Service retiré.');
+      process.exitCode = r.ok ? 0 : 1;
+      return;
+    }
+    const scope = args.flags.scope === 'user' ? 'user' : args.flags.scope === 'system' ? 'system' : before.elevated ? 'system' : 'user';
+    persistOptions(o);
+    const installed = await service.act('install', scope);
+    console.log(installed.output);
+    if (!installed.ok) {
+      process.exitCode = 1;
+      return;
+    }
+    const started = await service.act('start', scope);
+    console.log(started.output);
+    console.log(started.ok ? `Service installé et démarré (${scope === 'system' ? 'démarrage de la machine' : 'ouverture de session'}).` : 'Service installé, mais pas démarré.');
+    process.exitCode = started.ok ? 0 : 1;
     return;
   }
 
@@ -179,7 +190,16 @@ async function main(): Promise<void> {
     await app.close().catch(() => undefined);
     relaunch();
   };
-  app = new ServerApp({ options: o, web: webAssets(isSea() ? null : join(__dirname, 'web')), log, restart });
+  // Bascule vers le service installé depuis l'administration : ce serveur libère le port, le service prend la suite.
+  const takeOver = async (start: () => Promise<boolean>) => {
+    log('Installation en service : ce serveur s’arrête, le service prend la suite.');
+    await new Promise((ok) => setTimeout(ok, 300));
+    await app.close().catch(() => undefined);
+    if (await start().catch(() => false)) process.exit(0);
+    log('Le service n’a pas démarré : ce serveur se relance.');
+    relaunch();
+  };
+  app = new ServerApp({ options: o, web: webAssets(isSea() ? null : join(__dirname, 'web')), log, restart, service: serviceManager(dataDir), takeOver, persistOptions: () => persistOptions(o) });
 
   // Relance après mise à jour : l'ancien processus libère le port un instant après.
   let listening: { url: string; port: number } | null = null;
@@ -189,7 +209,8 @@ async function main(): Promise<void> {
       break;
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
-      if (code === 'EADDRINUSE' && process.env.MONOLITH_SERVER_RELAUNCHED && attempt < 30) {
+      // Relance ou service : l'instance précédente libère le port un instant après.
+      if (code === 'EADDRINUSE' && (process.env.MONOLITH_SERVER_RELAUNCHED || isSupervised()) && attempt < 30) {
         await new Promise((ok) => setTimeout(ok, 500));
         continue;
       }

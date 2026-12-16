@@ -454,6 +454,55 @@ export interface ServerUpdateState {
   installing: boolean;
 }
 
+// Installation du serveur comme service (démarrage automatique et relance s'il s'arrête).
+
+export type ServicePlatform = 'windows' | 'linux' | 'macos' | 'other';
+/** `system` : au démarrage de la machine (droits administrateur) ; `user` : à l'ouverture de la session de l'utilisateur. */
+export type ServiceScope = 'user' | 'system';
+export type ServiceAction = 'install' | 'uninstall' | 'start' | 'stop';
+
+/** Ce que l'installation écrit et exécute (aussi pour une installation à la main, sans les droits). */
+export interface ServicePlan {
+  scope: ServiceScope;
+  files: { path: string; content: string }[];
+  install: string[];
+  uninstall: string[];
+  start: string[];
+  stop: string[];
+}
+
+export interface ServiceStatus {
+  platform: ServicePlatform;
+  supported: boolean;
+  /** Nom de la tâche planifiée, de l'unité systemd ou de l'agent launchd. */
+  name: string;
+  installed: boolean;
+  installedScope: ServiceScope | null;
+  /** État rapporté par le système (« Running », « active »…), quand il est connu. */
+  state: string | null;
+  /** Le serveur dispose des droits administrateur (nécessaires pour un démarrage avec la machine). */
+  elevated: boolean;
+  /** Ce serveur tourne déjà sous le service. */
+  supervised: boolean;
+  /** Exécutable autonome (sinon : Node et le bundle, déconseillé pour un service). */
+  standalone: boolean;
+  /** Commande lancée par le service. */
+  command: string;
+  logFile: string;
+  warnings: string[];
+  plans: ServicePlan[];
+}
+
+export interface ServiceActionResult {
+  ok: boolean;
+  dryRun: boolean;
+  commands: string[];
+  output: string;
+  status: ServiceStatus;
+  /** Ce serveur s'arrête pour laisser la place au service (la page se reconnecte au service). */
+  handover: boolean;
+}
+
 /** Messages WebSocket envoyés par un poste. */
 export type ClientWsMessage =
   | { type: 'hello'; token: string; client: ClientIdentity; spaceId: number | null }

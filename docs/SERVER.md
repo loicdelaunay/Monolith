@@ -22,11 +22,18 @@ L'IA ne tourne pas sur le serveur : elle tourne sur les postes, avec leurs fichi
 
 Par défaut, le serveur n'écoute que sur ce poste (`127.0.0.1`). Pour l'ouvrir au réseau : `--host 0.0.0.0`, ou `"host": "0.0.0.0"` dans `data/server.json` (aussi modifiable dans l'administration, page Serveur).
 
-### Service système
+### Service : démarrage automatique et relance
 
-- **Linux** (root) : `./MonolithHarness-Server install-service` crée et démarre le service systemd `monolith-server` (redémarrage automatique). Journal : `journalctl -u monolith-server -f`.
-- **Windows** (administrateur) : `MonolithHarness-Server.exe install-service` crée une tâche planifiée « Monolith Harness Server » qui démarre le serveur avec Windows (compte SYSTEM). Ce n'est pas un service Windows au sens strict : en cas d'arrêt inattendu, la tâche n'est pas relancée automatiquement.
-- `uninstall-service` retire le service ou la tâche.
+Dans l'administration, page **Service** (comme dans FastBoard) : un clic sur « Installer et démarrer » installe le serveur comme service, puis le serveur lancé à la main s'arrête et le service prend sa place (même port, mêmes données, la page se reconnecte seule). Deux modes :
+
+- **Au démarrage de la machine** (recommandé, droits administrateur ou root) : tâche planifiée sous le compte SYSTEM avec un déclencheur au démarrage (Windows), ou unité systemd système (Linux) ;
+- **À l'ouverture de ma session** : tâche planifiée à l'ouverture de session, lancée sans fenêtre (Windows), ou unité systemd utilisateur avec `loginctl enable-linger` (Linux).
+
+Le serveur se relance s'il s'arrête : sous Windows, la tâche lance un superviseur (`--supervise`) qui relance le serveur après un arrêt (attente croissante jusqu'à une minute) et tout de suite après un redémarrage demandé (mise à jour, bouton Redémarrer) ; la tâche elle-même est relancée par Windows si elle échoue. Sous Linux, systemd relance le serveur (`Restart=always`). Les réglages d'écoute en vigueur sont enregistrés dans `data/server.json` à l'installation. Journal du superviseur : `data/logs/service.log` (Windows) ; `journalctl -u monolith-server` (Linux).
+
+La page affiche l'état (installé, mode, état rapporté par le système, serveur lancé ou non par le service), et propose Basculer sur le service, Arrêter et Retirer. Sans les droits nécessaires, elle donne les fichiers et les commandes à lancer à la main.
+
+En ligne de commande : `install-service [--scope system|user]` (installe et démarre), `uninstall-service`, `service-status`.
 
 ### Mot de passe oublié
 
@@ -112,7 +119,7 @@ Dans Monolith : Réglages › Serveur, adresse du serveur, e-mail et mot de pass
 - **En ligne** : le serveur consulte les releases `server-v*` du dépôt GitHub. Mode `notify` (défaut) : la version disponible s'affiche dans l'administration, page Serveur, et s'installe d'un clic. Mode `auto` : installation et redémarrage automatiques. Mode `off` : aucune vérification automatique.
 - **Sans Internet** : copiez le nouvel exécutable à côté de l'actuel en ajoutant `.update` à son nom (ex. `MonolithHarness-Server.exe.update`). L'administration le détecte et propose de l'installer ; il n'est jamais installé sans action de l'administrateur.
 
-Dans les deux cas, le nouvel exécutable est d'abord lancé avec `--version` : il doit démarrer et annoncer la version attendue (plus récente pour un fichier `.update`). L'exécutable actuel est gardé à côté en `.previous` (retour arrière : le renommer), puis le serveur redémarre. Sous systemd, le service est relancé par systemd.
+Dans les deux cas, le nouvel exécutable est d'abord lancé avec `--version` : il doit démarrer et annoncer la version attendue (plus récente pour un fichier `.update`). L'exécutable actuel est gardé à côté en `.previous` (retour arrière : le renommer), puis le serveur redémarre : par le service s'il est installé (superviseur ou systemd), sinon dans un nouveau processus.
 
 ### Publication
 
@@ -125,7 +132,6 @@ Arrêtez le serveur et copiez le dossier `data/` entier (base `server.sqlite`, `
 ## Limites connues
 
 - Pas d'exécution de l'IA sur le serveur (tâches planifiées sans poste, exécution « cloud ») : voir `server-todo.md`.
-- Service Windows : tâche planifiée, sans relance automatique après un arrêt inattendu.
 - Base de connaissance : contenu des PDF et documents Office non lu.
 - CLI : connexion avec `monolith --server-login <adresse> --email <e-mail>` (mot de passe saisi masqué ou `MONOLITH_SERVER_PASSWORD`), état avec `--server-status`, déconnexion avec `--server-logout` ; l'interface du CLI n'affiche pas encore le nom des auteurs dans une conversation à plusieurs.
 - Administration en français seulement.
