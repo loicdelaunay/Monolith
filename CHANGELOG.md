@@ -2,6 +2,12 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Serveur : réglages HTTPS vérifiés.** Un chemin de certificat introuvable ou un certificat refusé n'est plus enregistré dans `server.json` : l'administration affiche la raison. Avant, le serveur ne redémarrait plus après un tel réglage, avec une erreur système brute (`ENOENT`).
+  - Cause constatée : le gestionnaire de mots de passe du navigateur remplissait la page Serveur avec l'e-mail (dans « fichier PFX ») et le mot de passe du compte (dans « Mot de passe du certificat »). Ces champs, comme ceux des clés d'API des fournisseurs partagés, ne sont plus remplis automatiquement, et seuls les réglages modifiés sont envoyés.
+  - Au démarrage, un réglage HTTPS inutilisable donne un message clair, aussi écrit dans `data/logs/server.log` (utile quand le serveur est relancé en arrière-plan).
+
 ## 3.0.0-alpha.49 — 2026-12-16
 
 - **Serveur : installation en service depuis l'administration** (page Service, comme FastBoard).

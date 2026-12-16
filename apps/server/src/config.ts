@@ -1,5 +1,6 @@
 import { SERVER_DEFAULT_PORT, type ServerUpdateMode } from '@monolith/contracts';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createSecureContext } from 'node:tls';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 /** Configuration d'écoute et de maintenance. Priorité : valeurs par défaut, server.json, variables MONOLITH_SERVER_*, ligne de commande. */
@@ -145,8 +146,8 @@ export function ensureFile(o: ServerOptions): void {
   writeFileSync(file, `${JSON.stringify(rest, null, 2)}\n`, { mode: 0o600 });
 }
 
-/** Modifie server.json (administration) : les changements d'écoute s'appliquent au redémarrage. */
-export function saveFileOptions(dataDir: string, patch: Partial<FileOptions>): FileOptions {
+/** server.json après modification (sans l'écrire) : sert à vérifier les réglages avant de les enregistrer. */
+export function previewFileOptions(dataDir: string, patch: Partial<FileOptions>): FileOptions {
   const file = configFile(dataDir);
   let current: Record<string, unknown> = {};
   if (existsSync(file)) {
@@ -159,8 +160,47 @@ export function saveFileOptions(dataDir: string, patch: Partial<FileOptions>): F
   const merged = defaults(dataDir);
   apply(merged, { ...current, ...patch }, dataDir);
   const { dataDir: _ignored, ...rest } = merged;
-  writeFileSync(file, `${JSON.stringify(rest, null, 2)}\n`, { mode: 0o600 });
   return rest;
+}
+
+/** Modifie server.json (administration) : les changements d'écoute s'appliquent au redémarrage. */
+export function saveFileOptions(dataDir: string, patch: Partial<FileOptions>): FileOptions {
+  const rest = previewFileOptions(dataDir, patch);
+  writeFileSync(configFile(dataDir), `${JSON.stringify(rest, null, 2)}\n`, { mode: 0o600 });
+  return rest;
+}
+
+/**
+ * Réglages HTTPS inutilisables (fichier absent, illisible, certificat ou mot de passe refusé) : message à afficher,
+ * sinon null. Vérifié avant d'enregistrer les réglages et au démarrage.
+ */
+export function tlsProblem(o: Pick<ServerOptions, 'tlsCert' | 'tlsKey' | 'tlsPfx' | 'tlsPassphrase'>): string | null {
+  const readable = (path: string, setting: string): string | null => {
+    try {
+      if (!statSync(path).isFile()) return `HTTPS : « ${path} » n’est pas un fichier (réglage ${setting} de data/server.json).`;
+      readFileSync(path);
+      return null;
+    } catch {
+      return `HTTPS : fichier introuvable ou illisible « ${path} » (réglage ${setting} de data/server.json). Corrigez le chemin, ou videz ${setting} pour démarrer sans HTTPS.`;
+    }
+  };
+  const passphrase = o.tlsPassphrase || undefined;
+  try {
+    if (o.tlsPfx) {
+      const p = readable(o.tlsPfx, 'tlsPfx');
+      if (p) return p;
+      createSecureContext({ pfx: readFileSync(o.tlsPfx), passphrase });
+      return null;
+    }
+    if (!o.tlsCert && !o.tlsKey) return null;
+    if (!o.tlsCert || !o.tlsKey) return 'HTTPS : indiquez à la fois le certificat (tlsCert) et la clé privée (tlsKey), ou un fichier PFX (tlsPfx).';
+    const p = readable(o.tlsCert, 'tlsCert') ?? readable(o.tlsKey, 'tlsKey');
+    if (p) return p;
+    createSecureContext({ cert: readFileSync(o.tlsCert), key: readFileSync(o.tlsKey), passphrase });
+    return null;
+  } catch (e) {
+    return `HTTPS : certificat refusé (${(e as Error).message}). Vérifiez le fichier et son mot de passe (tlsPassphrase).`;
+  }
 }
 
 export const isLoopback = (host: string): boolean => host === '127.0.0.1' || host === 'localhost' || host === '::1';

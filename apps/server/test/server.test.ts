@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP_VERSION, SERVER_PROTOCOL, type ClientConfig, type CollabConversation, type LoginResult, type ServerWsMessage } from '@monolith/contracts';
@@ -324,6 +324,18 @@ describe('serveur Monolith', () => {
     const audit = await call<{ action: string }[]>('GET', '/api/admin/audit', { token: adminToken });
     expect(audit.body.map((a) => a.action)).toEqual(expect.arrayContaining(['auth.login', 'auth.failed', 'space.policy', 'provider.create', 'kb.write', 'user.update']));
     expect(JSON.stringify(audit.body)).not.toContain('sk-serveur-secret');
+  });
+
+  it('refuse d’enregistrer un réglage HTTPS inutilisable (ex. e-mail rempli par le navigateur dans le champ du certificat)', async () => {
+    const config = join(dir, 'server.json');
+    const before = existsSync(config) ? readFileSync(config, 'utf8') : null;
+    const r = await call<{ error: { message: string } }>('PUT', '/api/admin/settings', { token: adminToken, body: { host: '0.0.0.0', tlsPfx: 'admin@test.fr', tlsPassphrase: 'motdepasse1' } });
+    expect(r.status).toBe(400);
+    expect(r.body.error.message).toMatch(/HTTPS : fichier introuvable ou illisible .*admin@test\.fr.*tlsPfx/);
+    expect(existsSync(config) ? readFileSync(config, 'utf8') : null).toBe(before);
+    expect((await call('PUT', '/api/admin/settings', { token: adminToken, body: { tlsCert: join(dir, 'server.sqlite') } })).status).toBe(400);
+    // Le serveur ne démarre pas avec un tel réglage, et le dit clairement.
+    expect(() => new ServerApp({ options: { ...defaults(dir), port: 0, tlsPfx: join(dir, 'introuvable.pfx') }, log: () => undefined })).toThrow(/HTTPS : fichier introuvable ou illisible .*introuvable\.pfx/);
   });
 
   it('trouve une version publiée plus récente du serveur (tags server-v…) sans l’installer hors exécutable autonome', async () => {

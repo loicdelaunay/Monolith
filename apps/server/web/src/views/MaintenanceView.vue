@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InputHTMLAttributes } from 'vue';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
@@ -38,8 +39,11 @@ const checking = ref(false);
 const waiting = ref<string | null>(null);
 let poll: ReturnType<typeof setInterval> | null = null;
 
+/** Valeurs chargées : seuls les réglages modifiés sont envoyés. */
+let initial: Settings | null = null;
 async function load(): Promise<void> {
   [settings.value, update.value] = await Promise.all([get<Settings>('/api/admin/settings'), get<ServerUpdateState>('/api/admin/update')]);
+  initial = settings.value ? { ...settings.value } : null;
 }
 onMounted(load);
 onBeforeUnmount(() => poll && clearInterval(poll));
@@ -105,22 +109,17 @@ function install(source: 'github' | 'local'): void {
 async function saveListen(): Promise<void> {
   if (!settings.value) return;
   const s = settings.value;
+  const patch: Record<string, unknown> = {};
+  for (const k of ['name', 'host', 'port', 'tlsCert', 'tlsKey', 'tlsPfx', 'behindProxy'] as const) if (!initial || s[k] !== initial[k]) patch[k] = s[k];
+  if (passphrase.value) patch.tlsPassphrase = passphrase.value;
   try {
-    const r = await put<{ restartRequired: boolean }>('/api/admin/settings', {
-      name: s.name,
-      host: s.host,
-      port: s.port,
-      tlsCert: s.tlsCert,
-      tlsKey: s.tlsKey,
-      tlsPfx: s.tlsPfx,
-      behindProxy: s.behindProxy,
-      ...(passphrase.value ? { tlsPassphrase: passphrase.value } : {}),
-    });
+    const r = await put<{ restartRequired: boolean }>('/api/admin/settings', patch);
     passphrase.value = '';
+    initial = { ...s, restartRequired: r.restartRequired };
     settings.value.restartRequired = r.restartRequired;
     toast.add({ severity: 'success', summary: 'Réglages enregistrés dans data/server.json', detail: r.restartRequired ? 'Redémarrez le serveur pour appliquer l’adresse, le port ou HTTPS.' : undefined, life: 5000 });
   } catch (e) {
-    toast.add({ severity: 'error', summary: 'Enregistrement impossible', detail: (e as Error).message, life: 6000 });
+    toast.add({ severity: 'error', summary: 'Enregistrement impossible', detail: (e as Error).message, life: 8000 });
   }
 }
 
@@ -153,6 +152,8 @@ function restart(): void {
     },
   });
 }
+/** Champ secret : jamais rempli par le gestionnaire de mots de passe du navigateur (il y mettrait le mot de passe du compte). */
+const noAutofill = { autocomplete: 'new-password', 'data-lpignore': 'true', 'data-1p-ignore': '' } as unknown as InputHTMLAttributes;
 </script>
 
 <template>
@@ -208,15 +209,15 @@ function restart(): void {
         <span style="flex: 1">Réglages modifiés : redémarrez le serveur pour les appliquer.</span>
         <Button label="Redémarrer" size="small" @click="restart" />
       </div>
-      <form @submit.prevent="saveListen">
+      <form autocomplete="off" @submit.prevent="saveListen">
         <div class="form-grid">
           <div class="field">
             <label for="sv-name">Nom affiché aux postes</label>
-            <InputText id="sv-name" v-model="settings.name" />
+            <InputText id="sv-name" autocomplete="off" data-lpignore="true" data-1p-ignore v-model="settings.name" />
           </div>
           <div class="field">
             <label for="sv-host">Adresse d’écoute</label>
-            <InputText id="sv-host" v-model="settings.host" class="mono" />
+            <InputText id="sv-host" autocomplete="off" data-lpignore="true" data-1p-ignore v-model="settings.host" class="mono" />
             <span class="hint">127.0.0.1 : ce poste seulement. 0.0.0.0 : tout le réseau.</span>
           </div>
           <div class="field">
@@ -228,19 +229,19 @@ function restart(): void {
         <div class="form-grid">
           <div class="field">
             <label for="sv-cert">Certificat PEM</label>
-            <InputText id="sv-cert" v-model="settings.tlsCert" class="mono" placeholder="chemin sur le serveur" />
+            <InputText id="sv-cert" autocomplete="off" data-lpignore="true" data-1p-ignore v-model="settings.tlsCert" class="mono" placeholder="chemin sur le serveur" />
           </div>
           <div class="field">
             <label for="sv-key">Clé privée PEM</label>
-            <InputText id="sv-key" v-model="settings.tlsKey" class="mono" placeholder="chemin sur le serveur" />
+            <InputText id="sv-key" autocomplete="off" data-lpignore="true" data-1p-ignore v-model="settings.tlsKey" class="mono" placeholder="chemin sur le serveur" />
           </div>
           <div class="field">
             <label for="sv-pfx">ou fichier PFX / P12</label>
-            <InputText id="sv-pfx" v-model="settings.tlsPfx" class="mono" placeholder="chemin sur le serveur" />
+            <InputText id="sv-pfx" autocomplete="off" data-lpignore="true" data-1p-ignore v-model="settings.tlsPfx" class="mono" placeholder="chemin sur le serveur" />
           </div>
           <div class="field">
             <label for="sv-pass">Mot de passe du certificat</label>
-            <Password input-id="sv-pass" v-model="passphrase" :feedback="false" toggle-mask fluid :placeholder="settings.hasTlsPassphrase ? 'inchangé' : 'aucun'" />
+            <Password input-id="sv-pass" v-model="passphrase" :feedback="false" toggle-mask fluid :placeholder="settings.hasTlsPassphrase ? 'inchangé' : 'aucun'" :input-props="noAutofill" />
           </div>
         </div>
         <label class="row" style="margin-bottom: 14px"><ToggleSwitch v-model="settings.behindProxy" /> Derrière un proxy inverse qui termine HTTPS (en-têtes X-Forwarded-*)</label>

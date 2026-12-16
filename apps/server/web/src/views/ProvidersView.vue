@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InputHTMLAttributes } from 'vue';
 import { computed, onMounted, ref } from 'vue';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
@@ -120,6 +121,8 @@ function remove(p: SharedProviderAdmin): void {
   });
 }
 const presetName = (id: string) => PROVIDER_PRESETS.find((p) => p.id === id)?.name ?? id;
+/** Champ secret : jamais rempli par le gestionnaire de mots de passe du navigateur (il y mettrait le mot de passe du compte). */
+const noAutofill = { autocomplete: 'new-password', 'data-lpignore': 'true', 'data-1p-ignore': '' } as unknown as InputHTMLAttributes;
 </script>
 
 <template>
@@ -164,15 +167,15 @@ const presetName = (id: string) => PROVIDER_PRESETS.find((p) => p.id === id)?.na
         </div>
         <div class="field">
           <label for="np-name">Nom affiché aux utilisateurs</label>
-          <InputText id="np-name" v-model="draft.name" required />
+          <InputText id="np-name" autocomplete="off" v-model="draft.name" required />
         </div>
         <div class="field">
           <label for="np-url">URL de base</label>
-          <InputText id="np-url" v-model="draft.baseUrl" required class="mono" />
+          <InputText id="np-url" autocomplete="off" v-model="draft.baseUrl" required class="mono" />
         </div>
         <div class="field">
           <label for="np-key">Clé d’API</label>
-          <Password input-id="np-key" v-model="draft.apiKey" toggle-mask fluid :feedback="false" :required="keyRequired" autocomplete="off" :placeholder="keyRequired ? '' : 'facultative (modèle local du réseau)'" />
+          <Password input-id="np-key" v-model="draft.apiKey" toggle-mask fluid :feedback="false" :required="keyRequired" :input-props="noAutofill" :placeholder="keyRequired ? '' : 'facultative (modèle local du réseau)'" />
           <span class="hint">Chiffrée sur le serveur (fichier data/secret.key). Elle n’est jamais renvoyée, ni à l’administration ni aux postes.</span>
         </div>
         <div class="row" style="justify-content: flex-end">
@@ -186,15 +189,15 @@ const presetName = (id: string) => PROVIDER_PRESETS.find((p) => p.id === id)?.na
       <div class="form-grid">
         <div class="field">
           <label for="ep-name">Nom</label>
-          <InputText id="ep-name" v-model="edit.name" />
+          <InputText id="ep-name" autocomplete="off" v-model="edit.name" />
         </div>
         <div class="field">
           <label for="ep-url">URL de base</label>
-          <InputText id="ep-url" v-model="edit.baseUrl" class="mono" />
+          <InputText id="ep-url" autocomplete="off" v-model="edit.baseUrl" class="mono" />
         </div>
         <div class="field">
           <label for="ep-key">Remplacer la clé</label>
-          <Password input-id="ep-key" v-model="edit.apiKey" toggle-mask fluid :feedback="false" placeholder="inchangée" autocomplete="off" />
+          <Password input-id="ep-key" v-model="edit.apiKey" toggle-mask fluid :feedback="false" placeholder="inchangée" :input-props="noAutofill" />
         </div>
       </div>
       <label class="row" style="margin-bottom: 18px"><ToggleSwitch v-model="edit.enabled" /> Actif (proposé aux postes)</label>

@@ -109,6 +109,9 @@ function persistOptions(o: ServerOptions): void {
   saveFileOptions(o.dataDir, rest);
 }
 
+/** Journal des erreurs de démarrage (aussi quand le serveur est relancé en arrière-plan, sans console). */
+let fatalLog: string | null = null;
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(isSea() ? 2 : 2));
   if (args.flags.version || args.command === 'version') {
@@ -121,6 +124,7 @@ async function main(): Promise<void> {
   }
   const dataDir = typeof args.flags.data === 'string' ? resolve(args.flags.data) : defaultDataDir();
   mkdirSync(dataDir, { recursive: true });
+  fatalLog = join(dataDir, 'logs', 'server.log');
   const o = loadOptions(dataDir, args.flags);
   ensureFile(o);
 
@@ -250,6 +254,14 @@ async function main(): Promise<void> {
 }
 
 void main().catch((e: Error) => {
-  console.error(e.message);
+  console.error(`Démarrage impossible : ${e.message}`);
+  if (fatalLog) {
+    try {
+      mkdirSync(dirname(fatalLog), { recursive: true });
+      appendFileSync(fatalLog, `${new Date().toISOString()} Démarrage impossible : ${e.message}\n`);
+    } catch {
+      /* journal indisponible */
+    }
+  }
   process.exit(1);
 });

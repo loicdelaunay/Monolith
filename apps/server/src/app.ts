@@ -21,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Db } from './db.ts';
 import { SecretBox } from './crypto.ts';
-import { tlsEnabled, saveFileOptions, type FileOptions, type ServerOptions } from './config.ts';
+import { previewFileOptions, tlsEnabled, tlsProblem, saveFileOptions, type FileOptions, type ServerOptions } from './config.ts';
 import { HANDLED, HttpError, Router, badRequest, clientIp, forbidden, intParam, isLoopbackIp, parseCookies, readBody, readJson, sendError, sendJson, type RequestContext } from './http.ts';
 import { Accounts, actorOf, type AuthSession } from './services/accounts.ts';
 import { Audit, SYSTEM } from './services/audit.ts';
@@ -80,6 +80,9 @@ export class ServerApp {
   constructor(private readonly o: AppOptions) {
     const opts = o.options;
     this.log = o.log ?? ((l) => console.log(l));
+    // HTTPS inutilisable : message clair avant toute ouverture (et non une erreur système brute).
+    const tls = tlsEnabled(opts) ? tlsProblem(opts) : null;
+    if (tls) throw new Error(tls);
     this.db = Db.open(join(opts.dataDir, 'server.sqlite'));
     const box = new SecretBox(join(opts.dataDir, 'secret.key'));
     this.audit = new Audit(this.db);
@@ -612,6 +615,9 @@ export class ServerApp {
         if (body[k] !== undefined) (patch as Record<string, unknown>)[k] = body[k];
       }
       if (Object.keys(patch).length) {
+        // Certificat vérifié avant d'enregistrer : un réglage HTTPS inutilisable empêcherait le serveur de redémarrer.
+        const problem = tlsProblem(previewFileOptions(this.o.options.dataDir, patch));
+        if (problem) throw badRequest(problem);
         const saved = saveFileOptions(this.o.options.dataDir, patch);
         const listenChanged = saved.host !== this.o.options.host || saved.port !== this.o.options.port || saved.tlsCert !== this.o.options.tlsCert || saved.tlsKey !== this.o.options.tlsKey || saved.tlsPfx !== this.o.options.tlsPfx || saved.behindProxy !== this.o.options.behindProxy;
         if (listenChanged) this.restartRequired = true;

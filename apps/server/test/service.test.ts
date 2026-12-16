@@ -103,6 +103,24 @@ describe('installation en service', () => {
     expect(st.warnings[0]).toMatch(/exécutable autonome/);
   });
 
+  it('au démarrage, un réglage HTTPS inutilisable donne un message clair, aussi dans le journal', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mh-badtls-'));
+    try {
+      saveFileOptions(dir, { tlsPfx: 'loic.delaunay@exemple.fr', tlsPassphrase: 'secret' });
+      const r = await new Promise<{ code: number | null; err: string }>((resolve) => {
+        const p = spawn(process.execPath, [bundle, '--data', dir, '--port', '0'], { stdio: ['ignore', 'ignore', 'pipe'] });
+        let err = '';
+        p.stderr!.on('data', (c: Buffer) => (err += c.toString()));
+        p.on('exit', (code) => resolve({ code, err }));
+      });
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/Démarrage impossible : HTTPS : fichier introuvable ou illisible .*loic\.delaunay@exemple\.fr.*tlsPfx/);
+      expect(readFileSync(join(dir, 'logs', 'server.log'), 'utf8')).toMatch(/Démarrage impossible : HTTPS/);
+    } finally {
+      await removeTempDir(dir);
+    }
+  });
+
   it('le superviseur relance le serveur après un arrêt inattendu et après un redémarrage demandé', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'mh-supervise-'));
     const port = 6100 + Math.floor(Math.random() * 400);
