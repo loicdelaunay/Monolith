@@ -69,6 +69,36 @@ export class HistoryService {
     return result;
   }
 
+  /**
+   * Transcription d'une conversation pour un modèle (conversation mentionnée avec « @ », contexte d'une
+   * discussion latérale) : objectif, dernier résumé de compactage, puis les échanges ; outils résumés en
+   * une ligne, réflexion omise. Au-delà de `budget` caractères, les échanges les plus anciens sont retirés.
+   */
+  transcript(id: Id, budget = TRANSCRIPT_BUDGET): { title: string; fileName: string; text: string } {
+    const { conversations, messages, projects, compactions } = this.deps;
+    const c = conversations.get(id);
+    const project = c.projectId !== null ? projects.get(c.projectId).name : 'Espace personnel';
+    const all = messages.list(id);
+    const head = [`# Conversation « ${c.title} »`, '', `Projet : ${project} — ${all.length} message(s), dernier échange le ${new Date(c.lastMessageAt ?? c.updatedAt).toLocaleString('fr-FR')}.`];
+    if (c.goal.trim()) head.push(`Objectif : ${c.goal.trim()}`);
+    const compaction = compactions.latest(id);
+    const kept = compaction ? all.filter((m) => m.seq > compaction.upToSeq) : all;
+    if (compaction) head.push('', '## Résumé des échanges précédents', '', compaction.summary.trim());
+    const blocks = kept.map((m) => transcriptMessage(m)).filter((b) => b.length > 0);
+    let size = head.join('\n').length;
+    let start = blocks.length;
+    while (start > 0 && size + blocks[start - 1]!.length + 2 <= budget) size += blocks[--start]!.length + 2;
+    // Dernier message trop long à lui seul : sa fin est gardée.
+    if (start === blocks.length && blocks.length > 0) {
+      blocks[blocks.length - 1] = `[…]${blocks.at(-1)!.slice(-(budget - size - 10))}`;
+      start = blocks.length - 1;
+    }
+    const body = blocks.slice(start);
+    if (start > 0) head.push('', `[${start} échange(s) plus ancien(s) omis faute de place.]`);
+    const fileName = `Conversation — ${c.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 80).trim() || 'sans titre'}.md`;
+    return { title: c.title, fileName, text: [...head, '', '## Échanges', '', body.join('\n\n')].join('\n').trim() + '\n' };
+  }
+
   exportMarkdown(id: Id, includeReasoning: boolean): { fileName: string; markdown: string } {
     const { conversations, messages, projects } = this.deps;
     const c = conversations.get(id);
@@ -79,6 +109,22 @@ export class HistoryService {
     const fileName = `${c.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 80).trim() || 'conversation'}.md`;
     return { fileName, markdown: lines.join('\n').replace(/\n{3,}/g, '\n\n') + '\n' };
   }
+}
+
+/** Taille maximale d'une transcription (≈ 30 000 jetons). */
+export const TRANSCRIPT_BUDGET = 120_000;
+
+function transcriptMessage(m: Message): string {
+  const lines: string[] = [];
+  for (const p of m.parts) {
+    if (p.type === 'text' && p.text.trim()) lines.push(p.text.trim());
+    else if (p.type === 'attachment') lines.push(`[Pièce jointe : ${p.attachment.name}]`);
+    else if (p.type === 'tool') lines.push(`[Outil ${p.call.name}${p.call.target ? ` : ${p.call.target.slice(0, 160)}` : ''} — ${p.call.status}]`);
+  }
+  if (m.error) lines.push(`[Erreur : ${m.error.message.slice(0, 300)}]`);
+  if (lines.length === 0) return '';
+  const who = m.role === 'user' ? (m.author ? `Utilisateur (${m.author.name})` : 'Utilisateur') : `Assistant${m.snapshot ? ` (${m.snapshot.model})` : ''}`;
+  return `### ${who}\n${lines.join('\n')}`;
 }
 
 function renderMessage(m: Message, includeReasoning: boolean): string[] {

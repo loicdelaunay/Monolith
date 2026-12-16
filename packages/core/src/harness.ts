@@ -319,6 +319,7 @@ export class Harness {
       customSkills: (roots, settings) => discoverSkills(this.layout.skills, roots, settings),
       vision: { cached: (id) => this.studio.cachedDescription(id), ensure: (id, signal) => this.studio.ensureDescription(id, signal) },
       server: { collabPrompt: (c) => this.server.collabPrompt(c), teamPrompt: (st) => this.server.teamPrompt(st) },
+      transcript: (id, budget) => this.history.transcript(id, budget).text,
     });
     this.subagents = new SubagentService({
       conversations: this.conversations,
@@ -702,6 +703,21 @@ export class Harness {
       'conversations.fork': (p) => this.history.fork(p.id, p.messageId ?? null),
       'conversations.resumeFrom': (p) => this.history.resumeFrom(p.id, p.messageId),
       'conversations.exportMarkdown': (p) => this.history.exportMarkdown(p.id, p.includeReasoning === true),
+      'conversations.reference': (p) => {
+        const { fileName, text } = this.history.transcript(p.id);
+        return this.attachments.upload(fileName, 'text/markdown', Buffer.from(text, 'utf8').toString('base64'));
+      },
+      'conversations.createSide': (p) => {
+        const main = this.conversations.get(p.id);
+        if (main.sideOf !== null) throw new HarnessError('invalid_argument', 'Une discussion latérale ne peut pas en ouvrir une autre');
+        const side = this.conversations.create(
+          main.projectId,
+          `À côté de « ${main.title.slice(0, 120)} »`,
+          { providerId: main.providerId, model: main.model, reasoningLevel: main.reasoningLevel, mode: 'chat' },
+          { sideOf: main.id, titleSource: 'auto' },
+        );
+        return side;
+      },
       'conversations.compact': (p) => this.generation.compact(p.id),
       'conversations.contextUsage': (p) => this.generation.contextUsage(p.id),
       'conversations.contextDetail': (p) => this.generation.contextDetail(p.id),

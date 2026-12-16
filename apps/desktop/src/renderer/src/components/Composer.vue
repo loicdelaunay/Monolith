@@ -20,7 +20,7 @@ import Menu from 'primevue/menu';
 import { useToast } from 'primevue/usetoast';
 import { ATTACHMENT_LIMITS, REASONING_ORDER, selectableLevels, type AttachmentRef, type Conversation, type ContextUsage, type ConversationPatch, type ReasoningLevel, type CustomSkill, type SkillInfo } from '@monolith/contracts';
 import { api, errorCode, errorMessage, host } from '../api.ts';
-import { messagesOf, openConversation, store } from '../stores/app.ts';
+import { messagesOf, openConversation, providerById, store } from '../stores/app.ts';
 import { attachPaths, uploadFiles, formatSize } from '../lib/attachments.ts';
 import { chatActions } from '../lib/chat-actions.ts';
 import { throughput } from '../lib/format.ts';
@@ -65,7 +65,9 @@ const parentOf = computed(() => (props.conversation.parentId !== null ? (store.c
  * Windows) : `v-model` attend la fin de la composition, le bouton restait grisé sur un texte visible.
  */
 function onInput(e: Event) {
-  text.value = (e.target as HTMLTextAreaElement).value;
+  const el = e.target as HTMLTextAreaElement;
+  text.value = el.value;
+  caret.value = el.selectionStart ?? el.value.length;
 }
 
 // ---------- Brouillon par conversation (texte et pièces jointes) ----------
@@ -319,7 +321,74 @@ function runSlash(cmd: SlashCommand) {
   void cmd.run();
 }
 
+// ---------- Mentions « @conversation » : la conversation choisie est jointe (transcription) ----------
+const caret = ref(0);
+/** Mention refermée par Échap (position du « @ ») : la liste ne revient qu'avec une nouvelle mention. */
+const mentionDismissed = ref(-1);
+const mentionIndex = ref(0);
+function syncCaret(e: Event) {
+  caret.value = (e.target as HTMLTextAreaElement).selectionStart ?? text.value.length;
+}
+const fold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const mention = computed(() => {
+  if (guest.value) return null;
+  const before = text.value.slice(0, caret.value);
+  const m = /(?:^|\s)@([^\s@]{0,40})$/.exec(before);
+  if (!m) return null;
+  const start = before.length - m[1]!.length - 1;
+  return start === mentionDismissed.value ? null : { start, query: m[1]! };
+});
+const mentionMatches = computed(() => {
+  const m = mention.value;
+  if (!m) return [];
+  const q = fold(m.query);
+  return [...store.conversations.values()]
+    .filter((c) => c.id !== props.conversation.id && c.parentId === null && c.sideOf == null && !c.archived && fold(c.title).includes(q))
+    .sort((a, b) => (b.lastMessageAt ?? b.updatedAt).localeCompare(a.lastMessageAt ?? a.updatedAt))
+    .slice(0, 8);
+});
+watch(mentionMatches, () => (mentionIndex.value = 0));
+const projectName = (id: number | null) => (id === null ? t('sidebar.personal') : (store.projects.find((p) => p.id === id)?.name ?? ''));
+async function pickMention(c: Conversation) {
+  const m = mention.value;
+  if (!m) return;
+  if (attachments.value.length >= ATTACHMENT_LIMITS.perMessage) return toast.add({ severity: 'warn', summary: t('composer.tooMany', { max: ATTACHMENT_LIMITS.perMessage }), life: 5000 });
+  const label = `@${c.title.replace(/\s+/g, ' ').slice(0, 60)} `;
+  const end = m.start + 1 + m.query.length;
+  text.value = text.value.slice(0, m.start) + label + text.value.slice(end);
+  const pos = m.start + label.length;
+  caret.value = pos;
+  void nextTick(() => {
+    textarea.value?.focus();
+    textarea.value?.setSelectionRange(pos, pos);
+  });
+  try {
+    const ref = await api.call('conversations.reference', { id: c.id });
+    attachments.value = [...attachments.value, ref];
+  } catch (e) {
+    toast.add({ severity: 'error', summary: t('composer.mentionFailed', { title: c.title }), detail: errorMessage(e), life: 6000 });
+  }
+}
+
 function onKeydown(e: KeyboardEvent) {
+  if (mentionMatches.value.length && !slashMatches.value.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = mentionMatches.value.length;
+      mentionIndex.value = (mentionIndex.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+      return;
+    }
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
+      e.preventDefault();
+      void pickMention(mentionMatches.value[mentionIndex.value]!);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      mentionDismissed.value = mention.value?.start ?? -1;
+      return;
+    }
+  }
   if (slashMatches.value.length) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -485,6 +554,15 @@ defineExpose({ focus: () => textarea.value?.focus() });
         </li>
       </ul>
 
+      <ul v-if="mentionMatches.length && !slashMatches.length" class="slash mention" role="listbox" :aria-label="t('composer.mentions')">
+        <li v-for="(c, i) in mentionMatches" :key="c.id" role="option" :aria-selected="i === mentionIndex" :class="{ active: i === mentionIndex }" @mousedown.prevent="pickMention(c)">
+          <i class="pi pi-comments" />
+          <span class="slash-name">{{ c.title }}</span>
+          <span class="mh-hint">{{ projectName(c.projectId) }}<template v-if="providerById(c.providerId)"> · {{ c.model }}</template></span>
+        </li>
+        <li class="mention-hint" aria-hidden="true">{{ t('composer.mentionHint') }}</li>
+      </ul>
+
       <div v-if="attachments.length" class="chips">
         <AttachmentChip v-for="a in attachments" :key="a.id" :attachment="a" removable @remove="removeAttachment(a.id)" />
       </div>
@@ -499,6 +577,8 @@ defineExpose({ focus: () => textarea.value?.focus() });
         spellcheck="true"
         @input="onInput"
         @keydown="onKeydown"
+        @keyup="syncCaret"
+        @click="syncCaret"
         @paste="onPaste"
       />
       <div v-if="slowSend" class="preparing" role="status"><i class="pi pi-spin pi-spinner" />{{ preparing }}</div>
@@ -777,6 +857,30 @@ button.stat:hover {
   font-family: var(--mh-font-mono);
   font-size: 13px;
   min-width: 90px;
+}
+.mention .slash-name {
+  font-family: inherit;
+  font-weight: 550;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention .mh-hint {
+  margin-left: auto;
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slash li.mention-hint {
+  cursor: default;
+  padding: 4px 10px 2px;
+  font-size: 11.5px;
+  color: var(--mh-muted);
+  border-top: 1px solid var(--mh-border);
+  border-radius: 0;
 }
 .templates {
   display: flex;

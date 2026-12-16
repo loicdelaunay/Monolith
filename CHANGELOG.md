@@ -4,6 +4,11 @@ Toutes les modifications visibles sont listées ici, de la plus récente à la p
 
 ## Non publié
 
+- **Discussion latérale** (panneau de travail, onglet Discussion) : une conversation annexe, à côté de la conversation ouverte, qui répond même pendant que la principale génère. Le modèle connaît l'état de la conversation principale (échanges récents, outils résumés, relus à chaque message) ; rien n'est ajouté à la principale. Plusieurs discussions par conversation ; elles n'apparaissent pas dans la barre latérale et sont supprimées avec leur conversation. Chaque message renvoie l'état de la principale au modèle (jusqu'à environ 15 000 jetons).
+- **Mention « @conversation »** : taper « @ » dans la saisie propose les conversations ; celle choisie est jointe au message (fichier texte : objectif, dernier résumé, échanges récents, outils résumés), et le modèle répond en s'appuyant dessus.
+- **« Auto intelligent » affiche le niveau choisi** : dès la décision, une pastille « Auto intelligent : réflexion Élevée » ouvre la réponse ; le niveau reste indiqué sous la réponse (avec, au survol, qui l'a choisi et pourquoi) et à côté du sélecteur de modèle (« Auto intelligent · Élevée »).
+- **Nouveaux thèmes** : Cyberpunk (néon rose et cyan, halos), Geek (terminal vert, interface en monospace) et Minimaliste (noir et blanc, sans ombre, clair et sombre). « Personnaliser » en fait une copie modifiable, polices et CSS compris.
+- Accessibilité : le nom du sélecteur de modèle commence par le texte affiché ; les initiales des logos et le compteur de notifications ne perturbent plus les lecteurs d'écran ; texte des notifications plus contrasté en thème clair.
 - **Thèmes personnalisés** (Réglages › Apparence).
   - « Personnaliser » ou « Créer un thème » copie le thème affiché ; le thème copié se règle dans l'éditeur : nom, 17 couleurs par variante (fonds, barre latérale, surfaces, survol, bordures, texte, accent, bulles, code, erreur, avertissement, succès), variante claire, sombre ou les deux, arrondi des angles, taille du texte de l'interface, durée des transitions et CSS libre pour tout autre détail.
   - Aperçu en direct dans l'application, et aperçu intégré de la variante modifiée quand l'application affiche l'autre. Une couleur saisie à la main n'est appliquée que si elle est valide.

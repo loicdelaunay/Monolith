@@ -162,7 +162,12 @@ export interface GenerationDeps {
   vision?: { cached(attachmentId: Id): string | null; ensure(attachmentId: Id, signal: AbortSignal): Promise<string> };
   /** Serveur Monolith : conversation à plusieurs (auteurs) et base de connaissance de l'équipe. */
   server?: { collabPrompt(conversation: Conversation): { section: string; selfName: string } | null; teamPrompt(settings: Settings): string | null };
+  /** Transcription d'une conversation (contexte d'une discussion latérale). */
+  transcript?: (id: Id, budget: number) => string;
 }
+
+/** Taille de la transcription de la conversation principale donnée à une discussion latérale. */
+const SIDE_CONTEXT_BUDGET = 60_000;
 
 /**
  * Exécute les générations. Chaque génération fige un instantané de sa configuration au
@@ -529,6 +534,38 @@ export class GenerationRunner {
         durationMs: null,
         firstTokenMs: null,
       });
+    }
+    // Discussion latérale : état actuel de la conversation principale, en tête (relu à chaque message).
+    if (conversation.sideOf !== null && this.deps.transcript) {
+      let context: string | null = null;
+      try {
+        context = this.deps.transcript(conversation.sideOf, SIDE_CONTEXT_BUDGET);
+      } catch {
+        context = null; // Conversation principale supprimée entre-temps : la discussion continue sans elle.
+      }
+      if (context) {
+        list.unshift({
+          id: -3,
+          conversationId: conversation.id,
+          seq: (latest?.upToSeq ?? 0) + 0.25,
+          role: 'user',
+          origin: 'direct',
+          status: 'complete',
+          parts: [
+            {
+              type: 'text',
+              text: `Ceci est une discussion latérale, ouverte à côté d’une conversation principale qui peut continuer en parallèle. Voici l’état actuel de cette conversation principale (lecture seule, mis à jour à chaque message ; une réponse en cours d’écriture peut y figurer). Répondez aux messages de cette discussion latérale en vous appuyant dessus ; vous n’agissez pas sur la conversation principale.\n\n${context}`,
+            },
+          ],
+          snapshot: null,
+          usage: null,
+          error: null,
+          createdAt: '',
+          completedAt: null,
+          durationMs: null,
+          firstTokenMs: null,
+        });
+      }
     }
     if (currentParts.length) {
       list.push({ id: -1, conversationId: conversation.id, seq: Number.MAX_SAFE_INTEGER, role: 'assistant', origin: 'direct', status: 'streaming', parts: currentParts, snapshot: null, usage: null, error: null, createdAt: '', completedAt: null, durationMs: null, firstTokenMs: null });
@@ -1538,6 +1575,8 @@ export class GenerationRunner {
       ctx.snapshot = { ...ctx.snapshot, reasoning: resolution };
       try {
         this.deps.messages.saveSnapshot(messageId, ctx.snapshot);
+        // Niveau choisi visible tout de suite (avant le premier mot de la réponse).
+        this.deps.events.emit('message.updated', { message: this.deps.messages.get(messageId) });
       } catch {
         /* conversation supprimée */
       }

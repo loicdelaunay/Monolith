@@ -68,7 +68,7 @@ export function markSeen(ids: Iterable<Id>): void {
 }
 function markFinished(id: Id): void {
   const c = store.conversations.get(id);
-  if (!c || c.parentId !== null) return;
+  if (!c || c.parentId !== null || c.sideOf != null) return;
   if (id === store.activeId && document.hasFocus()) return;
   store.finishedUnseen.set(id, Date.now());
   saveFinished();
@@ -118,6 +118,8 @@ interface ConversationIndex {
   roots: Map<Id | null, Conversation[]>;
   activeRoots: Map<Id | null, Conversation[]>;
   children: Map<Id, Conversation[]>;
+  /** Discussions latérales par conversation principale (la plus récente d'abord). */
+  sides: Map<Id, Conversation[]>;
 }
 const NONE: Conversation[] = [];
 let previousIndex: ConversationIndex | null = null;
@@ -132,13 +134,15 @@ function stable<K>(next: Map<K, Conversation[]>, previous: Map<K, Conversation[]
 const conversationIndex = computed<ConversationIndex>(() => {
   const roots = new Map<Id | null, Conversation[]>();
   const children = new Map<Id, Conversation[]>();
+  const sides = new Map<Id, Conversation[]>();
   const add = <K>(map: Map<K, Conversation[]>, key: K, c: Conversation) => {
     const list = map.get(key);
     if (list) list.push(c);
     else map.set(key, [c]);
   };
   for (const c of store.conversations.values()) {
-    if (c.parentId === null) add(roots, c.projectId, c);
+    if (c.sideOf != null) add(sides, c.sideOf, c);
+    else if (c.parentId === null) add(roots, c.projectId, c);
     else add(children, c.parentId, c);
   }
   const activeRoots = new Map<Id | null, Conversation[]>();
@@ -147,7 +151,13 @@ const conversationIndex = computed<ConversationIndex>(() => {
     activeRoots.set(key, list.filter((c) => !c.archived));
   }
   for (const list of children.values()) list.sort((a, b) => a.id - b.id);
-  previousIndex = { roots: stable(roots, previousIndex?.roots), activeRoots: stable(activeRoots, previousIndex?.activeRoots), children: stable(children, previousIndex?.children) };
+  for (const list of sides.values()) list.sort((a, b) => b.id - a.id);
+  previousIndex = {
+    roots: stable(roots, previousIndex?.roots),
+    activeRoots: stable(activeRoots, previousIndex?.activeRoots),
+    children: stable(children, previousIndex?.children),
+    sides: stable(sides, previousIndex?.sides),
+  };
   return previousIndex;
 });
 
@@ -185,7 +195,7 @@ export const surfacedConversations = computed<SurfacedConversation[]>(() => {
   const waiting: SurfacedConversation[] = [];
   const finished: SurfacedConversation[] = [];
   for (const c of store.conversations.values()) {
-    if (c.parentId !== null || c.archived) continue;
+    if (c.parentId !== null || c.sideOf != null || c.archived) continue;
     const attention = attentionOf(c.id);
     const finishedAt = store.finishedUnseen.get(c.id) ?? null;
     if (attention) waiting.push({ conversation: c, attention, finishedAt });
@@ -205,6 +215,11 @@ export function progressing(id: Id): boolean {
   if (!c?.generating || (c.attention && BLOCKING.includes(c.attention))) return false;
   const running = subagentsOf(id).filter((s) => s.generating);
   return running.length === 0 || running.some((s) => progressing(s.id));
+}
+
+/** Discussions latérales d'une conversation (panneau de travail), la plus récente d'abord. Liste partagée : ne pas la modifier. */
+export function sidesOf(mainId: Id): Conversation[] {
+  return conversationIndex.value.sides.get(mainId) ?? NONE;
 }
 
 /** Sous-conversations des agents délégués par une conversation, dans l'ordre de création. Liste partagée : ne pas la modifier. */
@@ -258,9 +273,19 @@ export async function ensureMessages(conversationId: Id): Promise<void> {
  */
 const KEEP_RECENT = 6;
 const recent: Id[] = [];
+/** Conversations affichées ailleurs que dans le chat (discussion latérale du panneau) : jamais libérées. */
+const retained = new Map<Id, number>();
+export function retainMessages(id: Id): () => void {
+  retained.set(id, (retained.get(id) ?? 0) + 1);
+  return () => {
+    const n = (retained.get(id) ?? 1) - 1;
+    if (n > 0) retained.set(id, n);
+    else retained.delete(id);
+  };
+}
 function releaseMessages(): void {
   for (const id of [...messageCache.keys()]) {
-    if (id === store.activeId || recent.includes(id) || store.conversations.get(id)?.generating) continue;
+    if (id === store.activeId || recent.includes(id) || retained.has(id) || store.conversations.get(id)?.generating) continue;
     messageCache.delete(id);
     loadedIds.delete(id);
   }

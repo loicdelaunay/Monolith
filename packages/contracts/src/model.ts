@@ -76,6 +76,11 @@ export interface Conversation {
   forcedSkills: string[];
   /** Conversation à plusieurs (serveur Monolith) ; null : conversation locale. */
   collab: ConversationCollab | null;
+  /**
+   * Discussion latérale (panneau de travail) : conversation principale dont elle reçoit l'état à
+   * chaque message ; elle tourne en parallèle sans rien ajouter à la principale. null sinon.
+   */
+  sideOf: Id | null;
   createdAt: string;
   updatedAt: string;
   lastMessageAt: string | null;

@@ -264,6 +264,10 @@ export interface HarnessApi {
   /** « Reprendre ici » : sauvegarde l'historique complet, retire ce message et la suite, rend son texte et ses pièces jointes. */
   'conversations.resumeFrom': { params: { id: Id; messageId: Id }; result: ResumeResult };
   'conversations.exportMarkdown': { params: { id: Id; includeReasoning?: boolean }; result: { fileName: string; markdown: string } };
+  /** Mention « @conversation » : transcription de la conversation (échanges récents, outils résumés) jointe comme fichier texte. */
+  'conversations.reference': { params: { id: Id }; result: AttachmentRef };
+  /** Nouvelle discussion latérale de cette conversation (même projet et même modèle, mode Chat). */
+  'conversations.createSide': { params: { id: Id }; result: Conversation };
   'conversations.compact': { params: { id: Id }; result: Compaction };
   'conversations.contextUsage': { params: { id: Id }; result: ContextUsage };
   'conversations.contextDetail': { params: { id: Id }; result: ContextDetail };

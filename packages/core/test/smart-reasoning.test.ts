@@ -51,7 +51,13 @@ async function setup(decision: string, opts: { mainLevels?: ReasoningLevel[]; de
 describe('réflexion « Auto intelligent »', () => {
   it('le modèle de décision choisit le niveau envoyé, enregistré avec la réponse', async () => {
     const { h, main, decider, send } = await setup('{"level": "high", "reason": "débogage en plusieurs étapes"}');
+    // Le niveau choisi est annoncé à l'interface dès la décision, avant le premier mot de la réponse.
+    const early: { level: string | undefined; streaming: boolean; text: number }[] = [];
+    h.events.on('message.updated', ({ message }) => {
+      if (message.role === 'assistant' && message.snapshot?.reasoning?.decided) early.push({ level: message.snapshot.reasoning.decided.level, streaming: message.status === 'streaming', text: message.parts.length });
+    });
     const reply = await send('Pourquoi ce test échoue-t-il après la migration ?');
+    expect(early[0]).toEqual({ level: 'high', streaming: true, text: 0 });
     expect(decider).toHaveLength(1);
     expect(decider[0]!.model).toBe('petit');
     expect(JSON.stringify(decider[0]!.messages)).toContain('low, medium, high');

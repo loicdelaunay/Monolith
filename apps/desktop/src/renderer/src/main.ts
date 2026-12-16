@@ -26,6 +26,17 @@ const preset = definePreset(Aura, {
         },
       },
     },
+    // Notifications en clair : texte d'un ton plus foncé (vert, jaune et bleu à 600 restaient sous 4,5:1).
+    toast: {
+      colorScheme: {
+        light: {
+          info: { color: '{blue.800}', detailColor: '{surface.700}' },
+          success: { color: '{green.800}', detailColor: '{surface.700}' },
+          warn: { color: '{yellow.800}', detailColor: '{surface.700}' },
+          error: { color: '{red.800}', detailColor: '{surface.700}' },
+        },
+      },
+    },
   },
 });
 

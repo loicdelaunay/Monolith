@@ -10,10 +10,12 @@ import BrowserTab from './BrowserTab.vue';
 import PreviewTab from './PreviewTab.vue';
 import AssetsView from '../studio/AssetsView.vue';
 import AiInfoTab from './AiInfoTab.vue';
+import SideTab from './SideTab.vue';
 
-export type PanelTab = 'files' | 'terminal' | 'git' | 'browser' | 'preview' | 'assets' | 'ai';
+export type PanelTab = 'files' | 'side' | 'terminal' | 'git' | 'browser' | 'preview' | 'assets' | 'ai';
 const TABS: { id: PanelTab; icon: string }[] = [
   { id: 'files', icon: 'pi-folder' },
+  { id: 'side', icon: 'pi-comments' },
   { id: 'terminal', icon: 'pi-code' },
   { id: 'git', icon: 'pi-sitemap' },
   { id: 'browser', icon: 'pi-globe' },
@@ -74,6 +76,7 @@ function resizeKey(e: KeyboardEvent) {
       <p v-else-if="!conversation && tab !== 'browser'" class="mh-muted empty">{{ t('panel.noConversation') }}</p>
       <template v-else>
         <FilesTab v-if="tab === 'files' && conversation" :key="`f${conversation.id}`" :conversation-id="conversation.id" @preview="select('preview')" />
+        <SideTab v-else-if="tab === 'side' && conversation" :conversation-id="conversation.id" />
         <TerminalTab v-else-if="tab === 'terminal' && conversation" :key="`t${conversation.id}`" :conversation-id="conversation.id" />
         <GitTab v-else-if="tab === 'git' && conversation" :key="`g${conversation.id}`" :conversation-id="conversation.id" />
         <PreviewTab v-else-if="tab === 'preview' && conversation" :conversation-id="conversation.id" @open-browser="select('browser')" />

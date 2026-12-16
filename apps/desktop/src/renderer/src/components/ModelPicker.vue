@@ -6,7 +6,7 @@ import Popover from 'primevue/popover';
 import { useToast } from 'primevue/usetoast';
 import type { Conversation, Id, ReasoningLevel } from '@monolith/contracts';
 import { api, errorMessage } from '../api.ts';
-import { providerById, store } from '../stores/app.ts';
+import { messagesOf, providerById, store } from '../stores/app.ts';
 import { uiState } from '../ui-state.ts';
 import ProviderLogo from './ProviderLogo.vue';
 
@@ -69,15 +69,22 @@ const levels = computed<ReasoningLevel[]>(() => {
   return selectableLevels(caps);
 });
 const reasoningUnknown = computed(() => levels.value.length === 1 && props.conversation.reasoningLevel === 'auto');
-const levelLabel = computed(() => t(`reasoningLevels.${props.conversation.reasoningLevel}`));
+/** « Auto intelligent » : dernier niveau choisi dans cette conversation, affiché à côté. */
+const smartLevel = computed(() => {
+  if (props.conversation.reasoningLevel !== 'smart') return null;
+  const last = [...messagesOf(props.conversation.id).value].reverse().find((m) => m.role === 'assistant' && m.snapshot?.reasoning?.decided);
+  return last?.snapshot?.reasoning?.decided?.level ?? null;
+});
+const levelLabel = computed(() => t(`reasoningLevels.${props.conversation.reasoningLevel}`) + (smartLevel.value ? ` · ${t(`reasoningLevels.${smartLevel.value}`)}` : ''));
 </script>
 
 <template>
   <div class="picker">
-    <button type="button" class="ghost model-btn" :title="fullLabel" :aria-label="`${t('chat.provider')} / ${t('chat.model')} : ${fullLabel} — ${t('chat.reasoning')} : ${levelLabel}`" aria-haspopup="dialog" @click="open">
+    <!-- Nom accessible qui commence par le texte affiché (modèle, niveau), puis le détail. -->
+    <button type="button" class="ghost model-btn" :title="fullLabel" :aria-label="`${label}${conversation.reasoningLevel !== 'auto' ? ` ${levelLabel}` : ''} — ${t('chat.provider')} / ${t('chat.model')} : ${fullLabel}, ${t('chat.reasoning')} : ${levelLabel}`" aria-haspopup="dialog" @click="open">
       <ProviderLogo v-if="provider" :preset="provider.preset" :size="15" />
       <span class="label">{{ label }}</span>
-      <span v-if="conversation.reasoningLevel !== 'auto'" class="lvl-badge"><i class="pi pi-sparkles" />{{ levelLabel }}</span>
+      <span v-if="conversation.reasoningLevel !== 'auto'" class="lvl-badge"><i class="pi pi-sparkles" />{{ ' ' + levelLabel }}</span>
       <i class="pi pi-angle-down caret" />
     </button>
 

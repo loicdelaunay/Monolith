@@ -44,6 +44,7 @@ interface ConversationRow {
   canvas: number;
   forced_skills_json: string;
   collab_json: string | null;
+  side_of: number | null;
 }
 
 const REASONING: ReasoningLevel[] = ['auto', 'smart', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on'];
@@ -70,8 +71,9 @@ export class ConversationService {
       params.push(query.projectId);
     }
     if (!query.includeArchived) where.push('archived = 0');
-    // Les sous-agents ne figurent dans les listes qu'à la demande (affichés sous leur conversation parente).
-    if (!query.includeSubagents) where.push('parent_id IS NULL');
+    // Les sous-agents et les discussions latérales ne figurent dans les listes qu'à la demande
+    // (affichés sous leur conversation parente, ou dans le panneau de travail).
+    if (!query.includeSubagents) where.push('parent_id IS NULL AND side_of IS NULL');
     const sql = `SELECT * FROM conversations ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY pinned DESC, sort_order, id DESC`;
     return this.db.all<ConversationRow>(sql, ...params).map((r) => this.map(r));
   }
@@ -86,7 +88,7 @@ export class ConversationService {
     projectId: Id | null,
     title?: string,
     defaults?: { providerId: Id | null; model: string | null; reasoningLevel: ReasoningLevel; mode?: 'chat' | AgentMode },
-    extra?: { forkedFrom?: { conversationId: Id; messageId: Id | null }; archived?: boolean; source?: Conversation; titleSource?: Conversation['titleSource']; parent?: { id: Id; depth: number; role: string; budget: ConversationBudget } },
+    extra?: { forkedFrom?: { conversationId: Id; messageId: Id | null }; archived?: boolean; source?: Conversation; titleSource?: Conversation['titleSource']; parent?: { id: Id; depth: number; role: string; budget: ConversationBudget }; sideOf?: Id },
   ): Conversation {
     if (projectId !== null && !this.db.get('SELECT 1 AS x FROM projects WHERE id = ?', projectId)) {
       throw new HarnessError('not_found', `Projet ${projectId} introuvable`);
@@ -119,6 +121,7 @@ export class ConversationService {
       src ? t : null,
     );
     if (extra?.parent) this.db.run('UPDATE conversations SET parent_id = ?, depth = ?, role = ?, budget_json = ? WHERE id = ?', extra.parent.id, extra.parent.depth, extra.parent.role, JSON.stringify(extra.parent.budget), lastInsertRowid);
+    if (extra?.sideOf !== undefined) this.db.run('UPDATE conversations SET side_of = ? WHERE id = ?', extra.sideOf, lastInsertRowid);
     return this.changed(lastInsertRowid);
   }
 
@@ -179,6 +182,13 @@ export class ConversationService {
     if (sets.length === 0) return c;
     set('updated_at', now());
     this.db.run(`UPDATE conversations SET ${sets.join(', ')} WHERE id = ?`, ...params, id);
+    // Discussions latérales : elles suivent leur conversation principale d'un projet à l'autre (dossiers, instructions).
+    if (patch.projectId !== undefined && patch.projectId !== c.projectId) {
+      for (const side of this.db.all<{ id: number }>('SELECT id FROM conversations WHERE side_of = ?', id)) {
+        this.db.run('UPDATE conversations SET project_id = ? WHERE id = ?', patch.projectId, side.id);
+        this.changed(side.id);
+      }
+    }
     if (patch.providerId !== undefined || patch.model !== undefined || patch.reasoningLevel !== undefined) this.rememberModel(id);
     return this.changed(id);
   }
@@ -211,10 +221,14 @@ export class ConversationService {
     return r.changes ? this.changed(id) : null;
   }
 
-  /** Sous-agents d'une conversation à toutes les profondeurs (supprimés avec elle). */
+  /** Sous-agents et discussions latérales d'une conversation, à toutes les profondeurs (supprimés avec elle). */
   descendants(id: Id): Id[] {
     return this.db
-      .all<{ id: number }>('WITH RECURSIVE tree(id) AS (SELECT id FROM conversations WHERE parent_id = ? UNION ALL SELECT c.id FROM conversations c JOIN tree t ON c.parent_id = t.id) SELECT id FROM tree', id)
+      .all<{ id: number }>(
+        'WITH RECURSIVE tree(id) AS (SELECT id FROM conversations WHERE parent_id = ? OR side_of = ? UNION ALL SELECT c.id FROM conversations c JOIN tree t ON c.parent_id = t.id OR c.side_of = t.id) SELECT id FROM tree',
+        id,
+        id,
+      )
       .map((r) => r.id);
   }
 
@@ -332,6 +346,7 @@ export class ConversationService {
       canvas: !!r.canvas,
       forcedSkills: json<string[]>(r.forced_skills_json, []),
       collab: r.collab_json ? json<ConversationCollab | null>(r.collab_json, null) : null,
+      sideOf: r.side_of ?? null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       lastMessageAt: r.last_message_at,

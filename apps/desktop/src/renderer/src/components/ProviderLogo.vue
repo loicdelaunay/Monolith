@@ -57,7 +57,7 @@ const badge = computed(() => BADGES[props.preset] ?? { label: props.preset.slice
 <template>
   <!-- eslint-disable-next-line vue/no-v-html -->
   <span v-if="svg" class="logo svg" :style="{ width: `${size}px`, height: `${size}px` }" aria-hidden="true" v-html="svg" />
-  <span v-else class="logo badge" :style="{ width: `${size}px`, height: `${size}px`, background: badge.color, fontSize: `${Math.round(size * 0.42)}px` }" aria-hidden="true">{{ badge.label }}</span>
+  <span v-else class="logo badge" :style="{ width: `${size}px`, height: `${size}px`, background: badge.color, fontSize: `${Math.round(size * 0.42)}px` }" :data-label="badge.label" aria-hidden="true" />
 </template>
 
 <style scoped>
@@ -74,6 +74,10 @@ const badge = computed(() => BADGES[props.preset] ?? { label: props.preset.slice
 .svg :deep(svg) {
   width: 100%;
   height: 100%;
+}
+/* Initiales en contenu CSS : décoratives, elles ne comptent pas dans le texte des boutons qui les contiennent. */
+.badge::before {
+  content: attr(data-label);
 }
 .badge {
   border-radius: 28%;

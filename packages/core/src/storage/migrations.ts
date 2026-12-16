@@ -504,6 +504,15 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE conversations ADD COLUMN collab_json TEXT;
     `,
   },
+  {
+    version: 16,
+    name: 'side-discussions',
+    sql: /* sql */ `
+      -- Discussion latérale : conversation annexe d'une conversation principale (supprimée avec elle).
+      ALTER TABLE conversations ADD COLUMN side_of INTEGER REFERENCES conversations(id) ON DELETE CASCADE;
+      CREATE INDEX conversations_side_of ON conversations(side_of);
+    `,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

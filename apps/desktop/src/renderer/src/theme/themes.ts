@@ -15,7 +15,25 @@ export interface ThemeDefinition {
   dark: ThemeTokens | null;
   /** Thème créé par l'utilisateur (modifiable, exportable). */
   custom?: CustomTheme;
+  /** Thème intégré au caractère marqué : forme, polices et CSS propres (repris par « Personnaliser »). */
+  style?: Partial<ThemeStyle>;
 }
+
+/** Forme, texte et CSS d'un thème (personnalisé ou intégré). */
+export interface ThemeStyle {
+  radius: number;
+  uiFontSize: number;
+  transitionMs: number;
+  css: string;
+  /**
+   * Polices du thème (piles CSS), appliquées quand la police correspondante des réglages est laissée
+   * sur « Système » (« Par défaut » pour le code).
+   */
+  fonts?: { ui?: string; reply?: string; input?: string; mono?: string };
+}
+
+/** Pile monospace des thèmes « terminal ». */
+const MONO_UI = '"Cascadia Code", "JetBrains Mono", "Fira Code", "SF Mono", Consolas, "DejaVu Sans Mono", ui-monospace, monospace';
 
 const zincLight = { 0: '#ffffff', 50: '#fafafa', 100: '#f4f4f5', 200: '#e4e4e7', 300: '#d4d4d8', 400: '#a1a1aa', 500: '#71717a', 600: '#52525b', 700: '#3f3f46', 800: '#27272a', 900: '#18181b', 950: '#09090b' };
 const neutralDark = { 0: '#ffffff', 50: '#f5f5f5', 100: '#e8e8e8', 200: '#d0d0d0', 300: '#b0b0b0', 400: '#8a8a8a', 500: '#6b6b6b', 600: '#4a4a4a', 700: '#333333', 800: '#242424', 900: '#161616', 950: '#0b0b0b' };
@@ -62,6 +80,77 @@ export const THEMES: ThemeDefinition[] = [
       bg: '#141312', sidebar: '#0f0e0d', surface: '#1b1a18', elevated: '#22201e', hover: '#2a2826', border: '#33302d', text: '#ebe8e3', muted: '#a39d94',
       accent: '#35c2ad', accentText: '#0f0e0d', userBubble: '#1d3330', assistantBubble: 'transparent', toolBubble: '#1e1d1b', codeBg: '#171615',
       danger: '#f07167', warning: '#e7a33e', success: '#5cc489', surfaceScale: { 0: '#ffffff', 50: '#f5f3f0', 100: '#e7e4df', 200: '#cbc6be', 300: '#a8a29a', 400: '#857f77', 500: '#625d57', 600: '#46423e', 700: '#33302d', 800: '#22201e', 900: '#1b1a18', 950: '#141312' },
+    },
+  },
+  {
+    id: 'cyberpunk',
+    name: { fr: 'Cyberpunk', en: 'Cyberpunk' },
+    // Nuit violette, néon rose et cyan, jaune d'alerte ; angles vifs et halos lumineux.
+    light: null,
+    dark: {
+      bg: '#0a0614', sidebar: '#07040f', surface: '#120a22', elevated: '#1a0f30', hover: '#241544', border: '#3d2163', text: '#f4ecff', muted: '#b3a0d6',
+      accent: '#ff2a6d', accentText: '#0a0614', userBubble: '#2c0f40', assistantBubble: 'transparent', toolBubble: '#140b27', codeBg: '#0d0719',
+      danger: '#ff4d6d', warning: '#f9f002', success: '#05ffa1', surfaceScale: { 0: '#ffffff', 50: '#f4ecff', 100: '#e3d6f7', 200: '#c8b4ea', 300: '#a58bd3', 400: '#8466b6', 500: '#654893', 600: '#4b3270', 700: '#3d2163', 800: '#1a0f30', 900: '#120a22', 950: '#0a0614' },
+    },
+    style: {
+      radius: 3,
+      transitionMs: 90,
+      css: [
+        '/* Cyberpunk : halos néon sur l’accent, liseré cyan sur la conversation ouverte. */',
+        '.composer .box:focus-within { border-color: var(--mh-accent) !important; box-shadow: 0 0 0 1px var(--mh-accent), 0 0 22px color-mix(in srgb, var(--mh-accent) 35%, transparent) !important; }',
+        '.composer .send:not([aria-disabled="true"]), .new-chat { box-shadow: 0 0 14px color-mix(in srgb, var(--mh-accent) 45%, transparent) !important; }',
+        '.mh-sidebar .conv.active { box-shadow: inset 3px 0 0 #00f0ff !important; }',
+        '.mh-sidebar { border-right-color: color-mix(in srgb, #00f0ff 30%, var(--mh-border)) !important; }',
+        '::selection { background: color-mix(in srgb, #00f0ff 35%, transparent) !important; }',
+        '.mh-md h1, .mh-md h2, .mh-md h3 { letter-spacing: 0.04em; text-shadow: 0 0 10px color-mix(in srgb, var(--mh-accent) 45%, transparent); }',
+      ].join('\n'),
+    },
+  },
+  {
+    id: 'geek',
+    name: { fr: 'Geek (terminal)', en: 'Geek (terminal)' },
+    // Phosphore vert sur fond noir, interface en monospace, curseur vert.
+    light: null,
+    dark: {
+      bg: '#0a0e0a', sidebar: '#070a07', surface: '#0f150f', elevated: '#131c13', hover: '#1a261a', border: '#244024', text: '#c9f7c4', muted: '#7cb877',
+      accent: '#39ff14', accentText: '#031003', userBubble: '#123512', assistantBubble: 'transparent', toolBubble: '#0e180e', codeBg: '#060906',
+      danger: '#ff6b5e', warning: '#ffc23d', success: '#39ff14', surfaceScale: { 0: '#ffffff', 50: '#e4fbe1', 100: '#c9f7c4', 200: '#a3e39d', 300: '#7cb877', 400: '#5a9356', 500: '#3f6f3c', 600: '#2c522a', 700: '#244024', 800: '#131c13', 900: '#0f150f', 950: '#0a0e0a' },
+    },
+    style: {
+      radius: 2,
+      transitionMs: 0,
+      fonts: { ui: MONO_UI, reply: MONO_UI, input: MONO_UI },
+      css: [
+        '/* Geek : curseur et sélection phosphore, légère lueur du texte. */',
+        'textarea, input { caret-color: var(--mh-accent) !important; }',
+        '::selection { background: var(--mh-accent) !important; color: var(--mh-accent-text) !important; }',
+        '.mh-md { text-shadow: 0 0 1px color-mix(in srgb, var(--mh-accent) 35%, transparent); }',
+        '.mh-md h1::before, .mh-md h2::before, .mh-md h3::before { content: "# "; color: var(--mh-muted); }',
+      ].join('\n'),
+    },
+  },
+  {
+    id: 'minimal',
+    name: { fr: 'Minimaliste', en: 'Minimalist' },
+    // Noir, blanc et gris, sans couleur d'accent ni ombre ; angles nets.
+    light: {
+      bg: '#ffffff', sidebar: '#fafafa', surface: '#ffffff', elevated: '#ffffff', hover: '#f1f1f1', border: '#e5e5e5', text: '#111111', muted: '#6b6b6b',
+      accent: '#111111', accentText: '#ffffff', userBubble: '#f2f2f2', assistantBubble: 'transparent', toolBubble: '#fafafa', codeBg: '#f6f6f6',
+      danger: '#c62828', warning: '#a15c00', success: '#2e7d32', surfaceScale: { 0: '#ffffff', 50: '#fafafa', 100: '#f1f1f1', 200: '#e5e5e5', 300: '#d0d0d0', 400: '#a3a3a3', 500: '#6b6b6b', 600: '#525252', 700: '#3d3d3d', 800: '#262626', 900: '#111111', 950: '#080808' },
+    },
+    dark: {
+      bg: '#0b0b0b', sidebar: '#0b0b0b', surface: '#121212', elevated: '#171717', hover: '#1d1d1d', border: '#262626', text: '#ededed', muted: '#8f8f8f',
+      accent: '#ededed', accentText: '#0b0b0b', userBubble: '#1d1d1d', assistantBubble: 'transparent', toolBubble: '#121212', codeBg: '#101010',
+      danger: '#ef5350', warning: '#e0a43a', success: '#66bb6a', surfaceScale: { 0: '#ffffff', 50: '#f5f5f5', 100: '#ededed', 200: '#d4d4d4', 300: '#a3a3a3', 400: '#8f8f8f', 500: '#5c5c5c', 600: '#3d3d3d', 700: '#262626', 800: '#171717', 900: '#121212', 950: '#0b0b0b' },
+    },
+    style: {
+      radius: 4,
+      transitionMs: 80,
+      css: [
+        '/* Minimaliste : pas d’ombre, bordures fines. */',
+        '.composer .box { box-shadow: none !important; }',
+        '.p-dialog, .p-popover, .p-menu, .p-contextmenu { box-shadow: 0 0 0 1px var(--mh-border) !important; }',
+      ].join('\n'),
     },
   },
 ];
@@ -140,6 +229,18 @@ export function variantOf(theme: ThemeDefinition, dark: boolean): { dark: boolea
   return theme.dark ? { dark: true, tokens: theme.dark } : { dark: false, tokens: theme.light! };
 }
 
+/** Forme et CSS d'un thème : les siens (personnalisé ou intégré), sinon ceux par défaut. */
+export function styleOf(theme: ThemeDefinition): ThemeStyle {
+  if (theme.custom) return theme.custom;
+  return { ...THEME_STYLE_DEFAULTS, css: '', ...theme.style };
+}
+
+function fontsCss(fonts: ThemeStyle['fonts']): string {
+  if (!fonts) return '';
+  const decl = [fonts.ui && `--mh-font-ui: ${fonts.ui}`, fonts.reply && `--mh-font-reply: ${fonts.reply}`, fonts.input && `--mh-font-input: ${fonts.input}`, fonts.mono && `--mh-font-mono: ${fonts.mono}`].filter(Boolean);
+  return decl.length ? `:root { ${decl.map((d) => `${d} !important`).join('; ')}; }` : '';
+}
+
 /** Nouveau thème personnalisé, copie d'un thème existant (couleurs, forme, CSS). */
 export function copyTheme(source: ThemeDefinition, name: string): CustomTheme {
   return {
@@ -147,10 +248,11 @@ export function copyTheme(source: ThemeDefinition, name: string): CustomTheme {
     name: name.slice(0, 60),
     light: source.light ? colorsOf(source.light) : null,
     dark: source.dark ? colorsOf(source.dark) : null,
-    radius: source.custom?.radius ?? THEME_STYLE_DEFAULTS.radius,
-    uiFontSize: source.custom?.uiFontSize ?? THEME_STYLE_DEFAULTS.uiFontSize,
-    transitionMs: source.custom?.transitionMs ?? THEME_STYLE_DEFAULTS.transitionMs,
-    css: source.custom?.css ?? '',
+    radius: styleOf(source).radius,
+    uiFontSize: styleOf(source).uiFontSize,
+    transitionMs: styleOf(source).transitionMs,
+    // Copie d'un thème intégré à polices propres : elles passent dans le CSS du thème copié.
+    css: source.custom?.css ?? [fontsCss(source.style?.fonts), source.style?.css ?? ''].filter(Boolean).join('\n'),
   };
 }
 
@@ -206,7 +308,8 @@ export function applyAppearance(appearance: Settings['appearance'], prefersDark:
   const theme = findTheme(appearance.theme, appearance.customThemes ?? []);
   const wantDark = appearance.mode === 'dark' || (appearance.mode === 'system' && prefersDark);
   const { dark, tokens: base } = variantOf(theme, wantDark);
-  const style = theme.custom ?? THEME_STYLE_DEFAULTS;
+  const style = styleOf(theme);
+  const fonts = style.fonts ?? {};
   const tokens: ThemeTokens = {
     ...base,
     ...(appearance.accent ? { accent: appearance.accent } : {}),
@@ -233,10 +336,10 @@ export function applyAppearance(appearance: Settings['appearance'], prefersDark:
     '--mh-danger': tokens.danger,
     '--mh-warning': tokens.warning,
     '--mh-success': tokens.success,
-    '--mh-font-ui': fontStack(appearance.uiFont, FONT_STACKS, 'system'),
-    '--mh-font-input': fontStack(appearance.inputFont, FONT_STACKS, 'system'),
-    '--mh-font-reply': fontStack(appearance.replyFont, FONT_STACKS, 'system'),
-    '--mh-font-mono': fontStack(appearance.monoFont, MONO_STACKS, 'default'),
+    '--mh-font-ui': appearance.uiFont === 'system' && fonts.ui ? fonts.ui : fontStack(appearance.uiFont, FONT_STACKS, 'system'),
+    '--mh-font-input': appearance.inputFont === 'system' && fonts.input ? fonts.input : fontStack(appearance.inputFont, FONT_STACKS, 'system'),
+    '--mh-font-reply': appearance.replyFont === 'system' && fonts.reply ? fonts.reply : fontStack(appearance.replyFont, FONT_STACKS, 'system'),
+    '--mh-font-mono': appearance.monoFont === 'default' && fonts.mono ? fonts.mono : fontStack(appearance.monoFont, MONO_STACKS, 'default'),
     '--mh-reading-size': `${appearance.readingSize}px`,
     '--mh-density': appearance.density === 'compact' ? '0.75' : '1',
     '--mh-radius': `${style.radius}px`,
@@ -250,7 +353,7 @@ export function applyAppearance(appearance: Settings['appearance'], prefersDark:
   }
   root.classList.toggle('mh-dark', dark);
   root.dataset.density = appearance.density;
-  applyThemeCss(theme.custom?.css ?? '');
+  applyThemeCss(style.css);
 
   const key = `${theme.id}|${dark}|${tokens.accent}|${tokens.accentText}|${tokens.text}|${JSON.stringify(tokens.surfaceScale)}`;
   if (key !== lastApplied) {

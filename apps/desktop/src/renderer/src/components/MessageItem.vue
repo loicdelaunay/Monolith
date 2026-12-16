@@ -45,7 +45,10 @@ const reasoningInfo = computed(() => {
   // « Auto intelligent » : niveau choisi, par quel modèle (ou par les règles simples) et pourquoi.
   const decider = r.decided?.model ? store.providers.flatMap((p) => p.models).find((m) => m.id === r.decided!.model) : null;
   const decided = r.decided ? t('chat.reasoningDecided', { by: r.decided.by === 'model' ? (decider ? modelName(decider) : (r.decided.model ?? '')) : t('chat.reasoningRules'), reason: r.decided.reason ?? '—' }) : null;
-  return { text: t('chat.reasoningSent', { requested, sent }), detail: [decided, r.parameter ? t('chat.reasoningParameter', { parameter: r.parameter }) : null, r.fallback ? t('chat.reasoningFallback', { reason: r.fallback }) : null].filter(Boolean).join(' · '), fallback: !!r.fallback };
+  // « Auto intelligent » : le niveau choisi d'abord (« Auto intelligent : Élevée »), l'envoi réel dans l'infobulle s'il diffère.
+  const text = r.requested === 'smart' && r.decided ? t('chat.reasoningSmart', { level: t(`reasoningLevels.${r.decided.level}`) }) : t('chat.reasoningSent', { requested, sent });
+  const sentNote = r.requested === 'smart' && r.decided && r.sent !== r.decided.level ? t('chat.reasoningSent', { requested: t(`reasoningLevels.${r.decided.level}`), sent }) : null;
+  return { text, detail: [sentNote, decided, r.parameter ? t('chat.reasoningParameter', { parameter: r.parameter }) : null, r.fallback ? t('chat.reasoningFallback', { reason: r.fallback }) : null].filter(Boolean).join(' · '), fallback: !!r.fallback, smart: r.requested === 'smart' };
 });
 const hasVisible = computed(() => parts.value.some((p) => (p.type === 'text' && p.text.trim()) || p.type === 'tool' || (p.type === 'reasoning' && display.value !== 'none')));
 /** Statut minimal « Raisonnement… » : réflexion en cours et affichage réglé sur Aucun, ou rien encore reçu. */
@@ -170,6 +173,8 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
 
     <template v-else>
       <div class="assistant-body">
+        <!-- « Auto intelligent » : niveau choisi affiché dès la décision, pendant la génération. -->
+        <div v-if="streaming && reasoningInfo?.smart" class="smart-choice" role="status" v-tooltip.top="reasoningInfo.detail || undefined"><i class="pi pi-sparkles" /> {{ reasoningInfo.text }}</div>
         <template v-for="seg in segments" :key="seg.key">
           <details v-if="seg.kind === 'activity'" class="reasoning activity" :open="isOpen(seg.key)" @toggle="onToggle(seg.key, $event)">
             <summary>
@@ -229,7 +234,7 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
         </span>
         <span v-if="message.durationMs">{{ formatDuration(message.durationMs) }}</span>
         <span v-if="tps">{{ t('chat.throughput', { value: tps.toFixed(1) }) }}</span>
-        <span v-if="reasoningInfo" class="reasoning-info" :class="{ fallback: reasoningInfo.fallback }" v-tooltip.top="reasoningInfo.detail || undefined">
+        <span v-if="reasoningInfo" class="reasoning-info" :class="{ fallback: reasoningInfo.fallback, smart: reasoningInfo.smart }" v-tooltip.top="reasoningInfo.detail || undefined">
           <i class="pi pi-sparkles" /> {{ reasoningInfo.text }}
         </span>
         <button type="button" class="mh-icon-btn copy" :aria-label="t('actions.forkHere')" v-tooltip.top="t('actions.forkHere')" @click="emit('fork')"><i class="pi pi-clone" /></button>
@@ -303,6 +308,21 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
 }
 .reasoning-info.fallback {
   color: var(--mh-warning);
+}
+.reasoning-info.smart:not(.fallback) {
+  color: var(--mh-accent);
+}
+.smart-choice {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--mh-accent);
+  background: color-mix(in srgb, var(--mh-accent) 12%, transparent);
 }
 .bubble {
   max-width: min(78%, 720px);

@@ -96,7 +96,7 @@ function remove(task: ScheduledTask) {
   });
 }
 const projectOptions = computed(() => [{ label: t('settings.schedulerSettings.personal'), value: null }, ...store.projects.map((p) => ({ label: p.name, value: p.id }))]);
-const conversationOptions = computed(() => [{ label: t('settings.schedulerSettings.newEach'), value: null }, ...[...store.conversations.values()].filter((c) => c.parentId === null && !c.archived).map((c) => ({ label: c.title, value: c.id }))]);
+const conversationOptions = computed(() => [{ label: t('settings.schedulerSettings.newEach'), value: null }, ...[...store.conversations.values()].filter((c) => c.parentId === null && c.sideOf == null && !c.archived).map((c) => ({ label: c.title, value: c.id }))]);
 const modeOptions = computed(() => [
   { label: t('modes.chat'), value: 'chat' },
   { label: t('modes.plan'), value: 'plan' },

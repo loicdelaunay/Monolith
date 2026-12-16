@@ -67,7 +67,7 @@ const time = (iso: string) => new Date(iso).toLocaleString(locale.value, { dateS
 <template>
   <button type="button" class="mh-icon-btn bell" :aria-label="`${t('notifications.title')}${unread ? ` (${unread})` : ''}`" v-tooltip.top="t('notifications.title')" @click="open">
     <i class="pi pi-bell" />
-    <span v-if="unread" class="badge" aria-hidden="true">{{ unread > 9 ? '9+' : unread }}</span>
+    <span v-if="unread" class="badge" :data-count="unread > 9 ? '9+' : unread" aria-hidden="true" />
   </button>
   <Popover ref="pop">
     <div class="notes">
@@ -98,6 +98,9 @@ const time = (iso: string) => new Date(iso).toLocaleString(locale.value, { dateS
 <style scoped>
 .bell {
   position: relative;
+}
+.badge::before {
+  content: attr(data-count);
 }
 .badge {
   position: absolute;
