@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.47 — 2026-12-16
 
 - **Orientation immédiate** (Réglages › Chat › Pendant la génération, désactivée par défaut) : un message transmis pendant la génération (Alt+Entrée ou « Orienter » dans la file) interrompt tout de suite l'étape en cours au lieu d'attendre sa fin.
   - Le texte en cours d'écriture s'arrête : ce qui a déjà été reçu est gardé, avec la mention « Interrompu pour prendre en compte votre orientation ».
