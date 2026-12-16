@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MessagePart } from '@monolith/contracts';
-import { mockProvider, sseChunk, standardStream, tempHarness, writeFragmented } from './helpers.ts';
+import { mockProvider, removeTempDir, sseChunk, standardStream, tempHarness, writeFragmented } from './helpers.ts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -23,7 +23,8 @@ const lastText = (b: Body) => JSON.stringify(b.messages.at(-1)?.content ?? '');
  */
 async function setup(immediate: boolean) {
   const folder = mkdtempSync(join(tmpdir(), 'mh-steer-'));
-  cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+  // Windows : la commande arrêtée libère son dossier de travail un peu après (suppression réessayée).
+  cleanups.push(() => removeTempDir(folder));
   writeFileSync(join(folder, 'README.md'), '# P\n');
   const bodies: Body[] = [];
   const mock = await mockProvider((_req, raw, res) => {
