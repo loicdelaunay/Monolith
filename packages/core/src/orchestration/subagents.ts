@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { HarnessError, type AgentMode, type Conversation, type Id, type SubagentItem, type SubagentPreset } from '@monolith/contracts';
+import { HarnessError, effectiveAgentSettings, type AgentMode, type Conversation, type ConversationBudget, type Id, type ReasoningLevel, type SubagentItem, type SubagentPreset } from '@monolith/contracts';
 import type { ConversationService } from '../services/conversations.ts';
 import type { MessageService } from '../services/messages.ts';
 import type { ResourceService } from '../services/resources.ts';
@@ -18,6 +18,23 @@ export interface SubagentTask {
   instructions: string;
   preset?: string;
   worktree?: boolean;
+  /** Budget fixé par le modèle parent (plafonné par les réglages personnalisés s'il y en a). */
+  maxRounds?: number;
+  maxOutputTokens?: number;
+  timeoutSec?: number;
+  /** Autre modèle activé (identifiant), sinon celui du parent ; niveau de réflexion, sinon celui du parent. */
+  model?: string;
+  reasoningLevel?: ReasoningLevel;
+}
+
+/** Budget d'un sous-agent : celui demandé par le parent, plafonné par les réglages personnalisés (0 : aucune limite). */
+function budgetFor(task: SubagentTask, s: { maxRounds: number; maxOutputTokens: number; timeoutSec: number }): ConversationBudget {
+  const pick = (asked: number | undefined, cap: number) => {
+    const a = typeof asked === 'number' && Number.isFinite(asked) && asked > 0 ? Math.round(asked) : 0;
+    if (!cap) return a;
+    return a ? Math.min(a, cap) : cap;
+  };
+  return { maxRounds: pick(task.maxRounds, s.maxRounds), maxOutputTokens: pick(task.maxOutputTokens, s.maxOutputTokens), timeoutSec: pick(task.timeoutSec, s.timeoutSec) };
 }
 
 /**
@@ -35,6 +52,10 @@ export class SubagentService {
       generation: () => GenerationRunner;
       worktreesDir: string;
       logger: Logger;
+      /** Serveurs MCP activés ou coupés pour une conversation (repris par ses sous-agents). */
+      mcp?: { conversation(id: Id): { serverId: Id; enabled: boolean }[]; setConversation(id: Id, serverId: Id, enabled: boolean): void };
+      /** Modèle activé par son identifiant (autre modèle demandé par le parent). */
+      findModel?: (model: string, preferProviderId: Id | null) => { providerId: Id; model: string } | null;
     },
   ) {}
 
@@ -53,7 +74,7 @@ export class SubagentService {
 
   /** Lance les tâches (parallélisme borné) et renvoie un rapport par sous-agent. */
   async run(ctx: ToolContext, tasks: SubagentTask[]): Promise<SubagentItem[]> {
-    const s = this.deps.settings.get().subagents;
+    const s = effectiveAgentSettings(this.deps.settings.get(), null).subagents;
     const parent = this.deps.conversations.get(ctx.conversationId);
     if (parent.depth >= s.maxDepth) throw new HarnessError('permission_denied', `Profondeur maximale de délégation atteinte (${s.maxDepth}).`);
     if (!tasks.length) throw new HarnessError('invalid_argument', 'Aucune tâche à déléguer.');
@@ -84,11 +105,18 @@ export class SubagentService {
     // Le sous-agent n'est jamais plus permissif que son parent.
     const parentMode = parent.mode === 'chat' ? 'plan' : parent.agentMode;
     const mode = ORDER[Math.min(ORDER.indexOf(preset?.agentMode ?? 'plan'), ORDER.indexOf(parentMode))]!;
-    const child = this.deps.conversations.create(parent.projectId, `↳ ${task.title}`.slice(0, 200), { providerId: preset?.providerId ?? parent.providerId, model: preset?.providerId ? preset.model : parent.model, reasoningLevel: parent.reasoningLevel }, {
+    // Même modèle, réflexion, contexte, skills et autorisations que le parent, sauf modèle choisi dans le
+    // préréglage ou demandé par le parent pour cette tâche.
+    const asked = task.model ? (this.deps.findModel?.(task.model, parent.providerId) ?? null) : null;
+    const providerId = asked?.providerId ?? preset?.providerId ?? parent.providerId;
+    const model = asked?.model ?? (preset?.providerId ? preset.model : parent.model);
+    const budget = budgetFor(task, s);
+    const child = this.deps.conversations.create(parent.projectId, `↳ ${task.title}`.slice(0, 200), { providerId, model, reasoningLevel: task.reasoningLevel ?? parent.reasoningLevel }, {
       titleSource: 'user',
-      parent: { id: parent.id, depth: parent.depth + 1, role: preset?.name ?? 'général', budget: { maxRounds: s.maxRounds, maxOutputTokens: s.maxOutputTokens, timeoutSec: s.timeoutSec } },
+      parent: { id: parent.id, depth: parent.depth + 1, role: preset?.name ?? 'général', budget },
     });
-    this.deps.conversations.update(child.id, { mode: 'agent', agentMode: mode });
+    this.deps.conversations.update(child.id, { mode: 'agent', agentMode: mode, ...(parent.forcedSkills.length ? { forcedSkills: parent.forcedSkills } : {}) });
+    for (const o of this.deps.mcp?.conversation(parent.id) ?? []) this.deps.mcp!.setConversation(child.id, o.serverId, o.enabled);
     item.conversationId = child.id;
     item.role = preset?.name ?? 'général';
     publish();
@@ -109,17 +137,19 @@ export class SubagentService {
     const onAbort = () => generation.cancel(child.id);
     ctx.signal.addEventListener('abort', onAbort, { once: true });
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      generation.cancel(child.id);
-    }, s.timeoutSec * 1000);
+    const timer = budget.timeoutSec
+      ? setTimeout(() => {
+          timedOut = true;
+          generation.cancel(child.id);
+        }, budget.timeoutSec * 1000)
+      : undefined;
     try {
       const final = await generation.waitFor(child.id);
       const last = this.deps.messages.list(child.id).filter((m) => m.role === 'assistant').at(-1);
       const budgetHit = last?.parts.some((p) => p.type === 'notice' && p.code.startsWith('budget_'));
       item.status = timedOut || budgetHit ? 'budget' : final === 'complete' ? 'done' : final === 'cancelled' ? 'cancelled' : final === 'error' ? 'error' : 'interrupted';
       const report = last ? transcriptText(last).trim() : '';
-      item.summary = (timedOut ? `Délai du sous-agent dépassé (${s.timeoutSec} s). ` : '') + (report.length > 6000 ? `${report.slice(0, 6000)}…` : report || '(aucun rapport)');
+      item.summary = (timedOut ? `Délai du sous-agent dépassé (${budget.timeoutSec} s). ` : '') + (report.length > 6000 ? `${report.slice(0, 6000)}…` : report || '(aucun rapport)');
       if (item.worktree) {
         const st = await runGit(item.worktree.path, ['status', '--porcelain']);
         const changed = st.stdout.split('\n').filter(Boolean).length;
@@ -154,12 +184,26 @@ export function delegateTool(service: () => SubagentService, presets: () => Suba
     name: 'delegate_tasks',
     family: 'subagents',
     skill: 'subagents',
-    description: 'Confie des sous-tâches indépendantes à des sous-agents exécutés en parallèle (chacun avec son propre contexte et un budget) et renvoie leurs rapports. Chaque consigne doit être autonome. worktree=true : branche Git isolée pour les modifications.',
+    description:
+      'Confie des sous-tâches indépendantes à des sous-agents exécutés en parallèle (chacun avec son propre contexte) et renvoie leurs rapports. Chaque consigne doit être autonome. Par défaut, chaque sous-agent a le même modèle, la même réflexion, les mêmes skills et autorisations que vous, sans limite de tours ni de délai ; fixez au besoin un budget (max_rounds, max_output_tokens, timeout_sec), un autre modèle activé (model) ou un niveau de réflexion (reasoning). worktree=true : branche Git isolée pour les modifications.',
     parameters: obj(
       {
         tasks: {
           type: 'array',
-          items: obj({ title: { type: 'string' }, instructions: { type: 'string' }, preset: { type: 'string', description: `Rôle : ${presets().map((p) => `${p.id} (${p.description})`).join(', ')}` }, worktree: { type: 'boolean' } }, ['title', 'instructions']),
+          items: obj(
+            {
+              title: { type: 'string' },
+              instructions: { type: 'string' },
+              preset: { type: 'string', description: `Rôle : ${presets().map((p) => `${p.id} (${p.description})`).join(', ')}` },
+              worktree: { type: 'boolean' },
+              max_rounds: { type: 'integer', description: 'Tours d’outils maximum (absent : aucune limite)' },
+              max_output_tokens: { type: 'integer', description: 'Jetons de sortie maximum (absent : aucune limite)' },
+              timeout_sec: { type: 'integer', description: 'Délai maximum en secondes (absent : aucun)' },
+              model: { type: 'string', description: 'Identifiant d’un autre modèle activé (absent : le vôtre)' },
+              reasoning: { type: 'string', enum: ['auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], description: 'Niveau de réflexion (absent : le vôtre)' },
+            },
+            ['title', 'instructions'],
+          ),
         },
       },
       ['tasks'],
@@ -167,7 +211,18 @@ export function delegateTool(service: () => SubagentService, presets: () => Suba
     effects: ['interact'],
     target: (a) => ({ label: `${Array.isArray(a.tasks) ? a.tasks.length : 0} sous-agent(s)`, resources: [] }),
     async execute(args, ctx) {
-      const tasks = (Array.isArray(args.tasks) ? args.tasks : []).map((t: Record<string, unknown>) => ({ title: String(t.title ?? 'Tâche'), instructions: String(t.instructions ?? ''), preset: typeof t.preset === 'string' ? t.preset : undefined, worktree: t.worktree === true }));
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined);
+      const tasks: SubagentTask[] = (Array.isArray(args.tasks) ? args.tasks : []).map((t: Record<string, unknown>) => ({
+        title: String(t.title ?? 'Tâche'),
+        instructions: String(t.instructions ?? ''),
+        preset: typeof t.preset === 'string' ? t.preset : undefined,
+        worktree: t.worktree === true,
+        maxRounds: num(t.max_rounds),
+        maxOutputTokens: num(t.max_output_tokens),
+        timeoutSec: num(t.timeout_sec),
+        model: typeof t.model === 'string' && t.model.trim() ? t.model.trim() : undefined,
+        reasoningLevel: typeof t.reasoning === 'string' && ['auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(t.reasoning) ? (t.reasoning as ReasoningLevel) : undefined,
+      }));
       const items = await service().run(ctx, tasks);
       const text = items.map((i, n) => `## ${n + 1}. ${i.title} — ${i.role} — ${i.status}\n${i.summary}`).join('\n\n');
       return { result: text, display: { kind: 'subagents', items }, status: items.every((i) => i.status === 'done') ? 'done' : 'error' };

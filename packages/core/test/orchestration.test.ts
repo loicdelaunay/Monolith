@@ -69,6 +69,8 @@ describe('sous-agents', () => {
       if (parentCalls === 1) return writeFragmented(res, toolStream('delegate_tasks', { tasks: [{ title: 'Lister', instructions: 'Lister les fichiers', preset: 'explorer' }, { title: 'Coder', instructions: 'Écrire le code', preset: 'implementer' }] }, 'd1'));
       return writeFragmented(res, standardStream('Synthèse des deux rapports.'));
     });
+    // Réglages personnalisés : profondeur 1 imposée (sans eux, le parent décide jusqu'à 5 niveaux).
+    await h.call('settings.update', { agent: { customLimits: true } });
     await h.call('chat.send', { conversationId, input: { text: 'Fais le travail en parallèle' } });
     await h.generation.idle();
     const msg = await lastAssistant(h, conversationId);
@@ -98,12 +100,12 @@ describe('sous-agents', () => {
         return writeFragmented(res, toolStream('list_files', {}, `c${Math.random()}`));
       }
       parentCalls++;
-      if (parentCalls === 1) return writeFragmented(res, toolStream('delegate_tasks', { tasks: [{ title: 'Boucle', instructions: 'Explore sans fin' }] }, 'd1'));
+      // Budget fixé par le modèle parent (aucune limite par défaut).
+      if (parentCalls === 1) return writeFragmented(res, toolStream('delegate_tasks', { tasks: [{ title: 'Boucle', instructions: 'Explore sans fin', max_rounds: 2 }] }, 'd1'));
       if (parentCalls === 2) return writeFragmented(res, standardStream('Suite.'));
       if (parentCalls === 3) return writeFragmented(res, toolStream('delegate_tasks', { tasks: [{ title: 'Lent', instructions: 'Lent' }] }, 'd2'));
       return writeFragmented(res, standardStream('Fin.'));
     });
-    await h.call('settings.update', { subagents: { maxRounds: 2 } });
     await h.call('chat.send', { conversationId, input: { text: 'Délègue' } });
     await h.generation.idle();
     let items = (tools((await lastAssistant(h, conversationId)).parts)[0]!.display as { items: SubagentItem[] }).items;
@@ -116,6 +118,30 @@ describe('sous-agents', () => {
     items = (tools((await lastAssistant(h, conversationId)).parts)[0]!.display as { items: SubagentItem[] }).items;
     expect(items[0]!.status).toBe('cancelled');
     expect(h.generation.isActive(items[0]!.conversationId)).toBe(false);
+  });
+
+  it('héritage du parent par défaut ; réglages personnalisés : budget plafonné', async () => {
+    let parentCalls = 0;
+    const { h, conversationId, bodies } = await setup((body, kind, res) => {
+      if (kind === 'child') return writeFragmented(res, standardStream('Rapport.'));
+      parentCalls++;
+      if (parentCalls === 1 || parentCalls === 3) return writeFragmented(res, toolStream('delegate_tasks', { tasks: [{ title: 'Explorer', instructions: 'Explore', max_rounds: 3, reasoning: 'high' }] }, `d${parentCalls}`));
+      return writeFragmented(res, standardStream('Fin.'));
+    });
+    await h.call('conversations.update', { id: conversationId, patch: { reasoningLevel: 'low', forcedSkills: ['web'] } });
+    await h.call('chat.send', { conversationId, input: { text: 'Délègue' } });
+    await h.generation.idle();
+    let children = await h.call('subagents.list', { conversationId });
+    expect(children[0]).toMatchObject({ model: 'm', reasoningLevel: 'high', forcedSkills: ['web'], budget: { maxRounds: 3, maxOutputTokens: 0, timeoutSec: 0 } });
+    // Sans réglages personnalisés : le sous-agent peut lui-même déléguer (profondeur plafonnée à 5).
+    expect(bodies.find((b) => b.kind === 'child')!.body.tools?.some((t) => t.function.name === 'delegate_tasks')).toBe(true);
+    // Réglages personnalisés : le budget demandé par le parent ne dépasse pas celui des réglages.
+    await h.call('settings.update', { agent: { customLimits: true }, subagents: { maxRounds: 2, timeoutSec: 600 } });
+    await h.call('chat.send', { conversationId, input: { text: 'Délègue encore' } });
+    await h.generation.idle();
+    children = await h.call('subagents.list', { conversationId });
+    expect(children.map((c) => c.budget?.maxRounds).sort()).toEqual([2, 3]);
+    expect(children.find((c) => c.budget?.maxRounds === 2)!.budget!.timeoutSec).toBe(600);
   });
 
   it('worktree Git dédié par sous-agent', async () => {

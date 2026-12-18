@@ -35,8 +35,27 @@ function fail(error: unknown) {
   toast.add({ severity: 'error', summary: t('errors.internal'), detail: errorMessage(error), life: 6000 });
 }
 
-// ---------- Recherche ----------
+// ---------- Recherche (loupe à côté de « Nouvelle conversation », Ctrl+K) ----------
 const query = ref('');
+const searchOpen = ref(false);
+const searchInput = ref<{ $el: HTMLInputElement } | null>(null);
+async function openSearch() {
+  searchOpen.value = true;
+  await nextTick();
+  searchInput.value?.$el.focus();
+}
+function closeSearch() {
+  query.value = '';
+  searchOpen.value = false;
+}
+const onSearchKey = (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    void openSearch();
+  }
+};
+window.addEventListener('keydown', onSearchKey);
+onBeforeUnmount(() => window.removeEventListener('keydown', onSearchKey));
 const hits = ref<SearchHit[]>([]);
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 watch(query, (q) => {
@@ -339,14 +358,21 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
 <template>
   <nav class="mh-sidebar" :style="{ width: `${width}px` }" :aria-label="t('sidebar.projects')">
     <div class="top">
-      <button type="button" class="new-chat" @click="newConversation()">
-        <i class="pi pi-pen-to-square" />
-        <span>{{ t('sidebar.newChat') }}</span>
-      </button>
-      <IconField class="search">
-        <InputIcon class="pi pi-search" />
-        <InputText v-model="query" size="small" :placeholder="t('sidebar.searchPlaceholder')" :aria-label="t('common.search')" fluid @keydown.esc="query = ''" />
-      </IconField>
+      <!-- Une ligne : nouvelle conversation et loupe ; la loupe ouvre la recherche sur toute la largeur. -->
+      <div v-if="!searchOpen" class="top-row">
+        <button type="button" class="new-chat" @click="newConversation()">
+          <i class="pi pi-pen-to-square" />
+          <span>{{ t('sidebar.newChat') }}</span>
+        </button>
+        <button type="button" class="mh-icon-btn search-btn" :aria-label="t('common.search')" v-tooltip.bottom="`${t('common.search')} (Ctrl+K)`" @click="openSearch"><i class="pi pi-search" /></button>
+      </div>
+      <div v-else class="top-row">
+        <IconField class="search">
+          <InputIcon class="pi pi-search" />
+          <InputText ref="searchInput" v-model="query" size="small" :placeholder="t('sidebar.searchPlaceholder')" :aria-label="t('common.search')" fluid @keydown.esc="closeSearch" @blur="!query.trim() && closeSearch()" />
+        </IconField>
+        <button type="button" class="mh-icon-btn search-btn" :aria-label="t('sidebar.closeSearch')" v-tooltip.bottom="t('sidebar.closeSearch')" @mousedown.prevent @click="closeSearch"><i class="pi pi-times" /></button>
+      </div>
     </div>
 
     <div class="scroll">
@@ -546,11 +572,26 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
 }
 .top {
   padding: 10px 10px 6px;
+}
+.top-row {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+}
+.top-row .search {
+  flex: 1;
+  min-width: 0;
+}
+.search-btn {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--mh-border);
+  background: var(--mh-surface);
 }
 .new-chat {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;

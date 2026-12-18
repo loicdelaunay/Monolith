@@ -59,6 +59,7 @@ export const en: Messages = {
     hideSidebar: 'Hide the sidebar',
   },
   sidebar: {
+    closeSearch: 'Close search (Esc)',
     selection: '{count} selected',
     archiveSelection: 'Archive ({count})',
     unarchiveSelection: 'Unarchive ({count})',
@@ -770,6 +771,10 @@ export const en: Messages = {
     later: 'Custom skills go in the app skills folder (global) or in a resource’s .monolith/skills folder (project).',
   },
   agentsSettings: {
+    customLimits: 'Customize settings',
+    customLimitsOff: 'Off: no tool-round or time limit (loop detection and the Stop button stay active), tool result size adapted to the model context. Subagents take their parent’s model, reasoning, context, skills and permissions; the parent can set them a budget, another model or a reasoning level.',
+    customLimitsOn: 'On: the values below apply to every agent and subagent; a budget asked by the parent model cannot exceed them.',
+    inheritHint: 'Each subagent starts with its parent’s model, reasoning, context, skills, MCP servers and permissions, with no round or time limit. The parent model can set it a budget, another model or a reasoning level. Delegation depth is capped at 5 levels.',
     hint: 'Limits enforced by the engine for each reply in Agent mode.',
     maxToolRounds: 'Maximum tool rounds per reply',
     commandTimeout: 'Command timeout before background (s)',

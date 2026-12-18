@@ -31,7 +31,14 @@ function setProvider(p: SubagentPreset, id: number | null) {
 
 <template>
   <p class="mh-hint">{{ t('agentsSettings.hint') }}</p>
-  <div class="grid">
+  <div class="mh-switch-row custom">
+    <div>
+      <label for="ag-custom">{{ t('agentsSettings.customLimits') }}</label>
+      <p class="mh-hint">{{ draft.agent.customLimits ? t('agentsSettings.customLimitsOn') : t('agentsSettings.customLimitsOff') }}</p>
+    </div>
+    <ToggleSwitch input-id="ag-custom" v-model="draft.agent.customLimits" />
+  </div>
+  <div v-if="draft.agent.customLimits" class="grid">
     <div class="mh-field">
       <label for="ag-rounds">{{ t('agentsSettings.maxToolRounds') }}</label>
       <InputNumber input-id="ag-rounds" v-model="draft.agent.maxToolRounds" :min="1" :max="200" show-buttons :allow-empty="false" />
@@ -59,7 +66,8 @@ function setProvider(p: SubagentPreset, id: number | null) {
     <Select input-id="sa-mode" v-model="draft.subagents.mode" :options="modeOptions" option-label="label" option-value="value" class="sel" />
   </div>
   <template v-if="draft.subagents.mode !== 'off'">
-    <div class="grid">
+    <p v-if="!draft.agent.customLimits" class="mh-hint">{{ t('agentsSettings.inheritHint') }}</p>
+    <div v-if="draft.agent.customLimits" class="grid">
       <div class="mh-field">
         <label id="sa-depth">{{ t('settings.subagentsSettings.maxDepth', { value: draft.subagents.maxDepth }) }}</label>
         <Slider v-model="draft.subagents.maxDepth" :min="1" :max="3" aria-labelledby="sa-depth" />
@@ -69,7 +77,7 @@ function setProvider(p: SubagentPreset, id: number | null) {
         <Slider v-model="draft.subagents.maxParallel" :min="1" :max="8" aria-labelledby="sa-par" />
       </div>
     </div>
-    <div class="grid">
+    <div v-if="draft.agent.customLimits" class="grid">
       <div class="mh-field">
         <label for="sa-rounds">{{ t('settings.subagentsSettings.maxRounds') }}</label>
         <InputNumber input-id="sa-rounds" v-model="draft.subagents.maxRounds" :min="1" :max="200" show-buttons :allow-empty="false" />
@@ -83,7 +91,7 @@ function setProvider(p: SubagentPreset, id: number | null) {
         <InputNumber input-id="sa-time" v-model="draft.subagents.timeoutSec" :min="30" :max="7200" :step="30" :allow-empty="false" />
       </div>
     </div>
-    <p class="mh-hint">{{ t('settings.subagentsSettings.budgetHint') }}</p>
+    <p v-if="draft.agent.customLimits" class="mh-hint">{{ t('settings.subagentsSettings.budgetHint') }}</p>
 
     <h3 class="mh-section-title">{{ t('settings.subagentsSettings.presets') }}</h3>
     <p class="mh-hint">{{ t('settings.subagentsSettings.presetsHint') }}</p>

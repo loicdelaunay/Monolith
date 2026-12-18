@@ -329,6 +329,12 @@ export class Harness {
       generation: () => this.generation,
       worktreesDir: join(this.layout.workspace, 'worktrees'),
       logger: this.logger,
+      mcp: this.mcp,
+      findModel: (model, prefer) => {
+        const enabled = this.providers.list().filter((p) => p.enabled && p.models.some((m) => m.enabled && m.id === model));
+        const p = enabled.find((x) => x.id === prefer) ?? enabled[0];
+        return p ? { providerId: p.id, model } : null;
+      },
     });
     this.backups = new BackupService(this.db, this.layout.backups);
     this.dashboard = new DashboardService(this.db);

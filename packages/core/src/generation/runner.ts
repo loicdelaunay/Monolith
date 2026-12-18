@@ -33,8 +33,7 @@ import {
   type ToolEffect,
   type UsageRecord,
   type CustomSkill,
-  effectiveValidator,
-} from '@monolith/contracts';
+  effectiveValidator, effectiveAgentSettings} from '@monolith/contracts';
 import type { EventBus } from '../events.ts';
 import type { Logger } from '../log/logger.ts';
 import type { ConversationService } from '../services/conversations.ts';
@@ -329,6 +328,8 @@ export class GenerationRunner {
     if (!provider.enabled) throw new HarnessError('unavailable', `La connexion « ${provider.name} » est désactivée.`);
     const caps = providers.modelCapabilities(provider.id, model);
     const limits = providers.modelLimits(provider.id, model);
+    // Limites des agents : celles de l'utilisateur (« Personnaliser les réglages ») ou aucune, selon le contexte du modèle.
+    const effective = effectiveAgentSettings(s, limits.contextWindow);
     const plan = planReasoning(conversation.reasoningLevel, caps, transportFor(provider.preset));
     const project = conversation.projectId !== null ? projects.get(conversation.projectId) : null;
     const { scope } = this.deps.resources.scope(conversationId);
@@ -341,7 +342,7 @@ export class GenerationRunner {
       .filter((t) => !this.deps.mcp || this.deps.mcp.allows(t, conversationId))
       .filter((t) => !this.deps.chrome || this.deps.chrome.allows(t, s))
       // Délégation : désactivée par réglage ou au-delà de la profondeur maximale.
-      .filter((t) => t.name !== 'delegate_tasks' || ((s.subagents.mode !== 'off' || conversation.orchestration) && conversation.depth < s.subagents.maxDepth))
+      .filter((t) => t.name !== 'delegate_tasks' || ((s.subagents.mode !== 'off' || conversation.orchestration) && conversation.depth < effective.subagents.maxDepth))
       // Sans moteur de recherche : client HTTP intégré seulement (comme la v1).
       .filter((t) => t.name !== 'web_search' || s.web.searchProvider !== 'none')
       // Lecture des images et vidéos : inutile à un modèle déclaré sans vision (l'image ne lui serait pas transmise).
@@ -365,7 +366,7 @@ export class GenerationRunner {
     return {
       conversation,
       project,
-      settings: s,
+      settings: effective,
       provider,
       adapter,
       conn,

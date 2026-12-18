@@ -57,6 +57,7 @@ export const fr = {
     hideSidebar: 'Masquer la barre latérale',
   },
   sidebar: {
+    closeSearch: 'Fermer la recherche (Échap)',
     selection: '{count} sélectionnée(s)',
     archiveSelection: 'Archiver ({count})',
     unarchiveSelection: 'Désarchiver ({count})',
@@ -768,6 +769,10 @@ export const fr = {
     later: 'Les skills personnalisés se placent dans le dossier skills de l’application (globaux) ou dans .monolith/skills d’une ressource (projet).',
   },
   agentsSettings: {
+    customLimits: 'Personnaliser les réglages',
+    customLimitsOff: 'Désactivé : aucune limite de tours d’outils ni de délai (la détection de boucle et le bouton Arrêter restent actifs), taille des résultats d’outils adaptée au contexte du modèle. Les sous-agents reprennent le modèle, la réflexion, le contexte, les skills et les autorisations de leur parent, qui peut leur fixer un budget, un autre modèle ou un niveau de réflexion.',
+    customLimitsOn: 'Activé : les valeurs ci-dessous s’imposent à tous les agents et sous-agents ; un budget demandé par le modèle parent ne peut pas les dépasser.',
+    inheritHint: 'Chaque sous-agent part avec le modèle, la réflexion, le contexte, les skills, les serveurs MCP et les autorisations de son parent, sans limite de tours ni de délai. Le modèle parent peut lui fixer un budget, un autre modèle ou un niveau de réflexion. Profondeur de délégation plafonnée à 5 niveaux.',
     hint: 'Limites appliquées par le moteur à chaque réponse en mode Agent.',
     maxToolRounds: 'Tours d’outils maximum par réponse',
     commandTimeout: 'Délai d’une commande avant arrière-plan (s)',

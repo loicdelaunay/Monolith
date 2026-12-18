@@ -116,6 +116,12 @@ export interface Settings {
     maxResultChars: number;
     /** Lire les fichiers d'instructions (AGENTS.md, CLAUDE.md, .monolith/instructions.md) des racines et sous-dossiers. */
     readInstructionFiles: boolean;
+    /**
+     * « Personnaliser les réglages » : impose les limites ci-dessus et celles des sous-agents. Désactivé
+     * (par défaut) : aucune limite de tours ni de délai, taille des résultats selon le contexte du modèle,
+     * et le modèle parent fixe s'il le veut le budget de chaque sous-agent.
+     */
+    customLimits: boolean;
   };
   permissions: {
     policy: PermissionPolicy;
@@ -332,6 +338,7 @@ export const DEFAULT_SETTINGS: Settings = {
     commandTimeoutSec: 120,
     maxResultChars: 24_000,
     readInstructionFiles: true,
+    customLimits: false,
   },
   permissions: {
     // Lecture dans la portée : automatique ; écriture, commandes, réseau : demande (sauf règle).
@@ -534,4 +541,26 @@ export function effectiveValidator(p: Settings['permissions']): 'none' | 'lancet
 export function effectiveEmbeddings(r: Settings['rag']): 'none' | 'local' | 'provider' {
   if (r.embeddingSource !== 'none') return r.embeddingSource;
   return r.embeddingProviderId !== null && r.embeddingModel ? 'provider' : 'none';
+}
+
+/** Profondeur de délégation maximale sans réglages personnalisés (garde-fou contre une récursion sans fin). */
+export const SUBAGENT_DEPTH_CEILING = 5;
+/** Tours d'outils « sans limite » : la détection de boucle et l'utilisateur arrêtent l'agent. */
+export const UNLIMITED_ROUNDS = 1_000_000;
+
+/**
+ * Réglages effectivement appliqués aux agents et sous-agents. Avec « Personnaliser les réglages » : ceux
+ * de l'utilisateur. Sinon : aucune limite de tours, de jetons ni de délai (le modèle parent fixe s'il le
+ * veut le budget de chaque sous-agent), délai d'une commande par défaut avant passage en arrière-plan, et
+ * taille des résultats d'outils proportionnelle à la fenêtre de contexte du modèle (8 %, 24 000 à 200 000
+ * caractères).
+ */
+export function effectiveAgentSettings(s: Settings, contextWindow: number | null): Settings {
+  if (s.agent.customLimits) return s;
+  const resultChars = contextWindow ? Math.min(200_000, Math.max(24_000, Math.round(contextWindow * 4 * 0.08))) : DEFAULT_SETTINGS.agent.maxResultChars;
+  return {
+    ...s,
+    agent: { ...s.agent, maxToolRounds: UNLIMITED_ROUNDS, commandTimeoutSec: DEFAULT_SETTINGS.agent.commandTimeoutSec, maxResultChars: resultChars },
+    subagents: { ...s.subagents, maxDepth: SUBAGENT_DEPTH_CEILING, maxParallel: 12, maxRounds: 0, maxOutputTokens: 0, timeoutSec: 0 },
+  };
 }
