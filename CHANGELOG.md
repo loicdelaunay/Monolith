@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.51 — 2026-12-18
 
 - **Réglages › Fonctions IA** (nouvel onglet) : une carte par fonction confiée à un modèle d'appoint — modèle de décision, reconnaissance vocale, Contrôle rapide, validateur du mode Automatique, nommage automatique, vision de secours. Les anciens emplacements (Chat, Skills, Autorisations) renvoient vers l'onglet.
 - **Modèle de décision** : répond à des questions fermées (choix, oui/non, score) par des probabilités, en une passe. Sources : Baseten Elephant 9B par l'API Baseten (clé chiffrée sur le poste), serveur Elephant local (script Python fourni pour une machine Linux ou WSL avec carte NVIDIA, le runtime officiel n'existant que sous cette forme), ou n'importe quelle connexion de chat. Bouton « Tester », détection de la carte NVIDIA. Il sert à :
