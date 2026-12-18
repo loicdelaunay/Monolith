@@ -1892,7 +1892,7 @@ export const fr = {
     periods: { 7: '7 jours', 30: '30 jours', 90: '90 jours', 365: '1 an' },
     allProviders: 'Toutes les connexions',
     allKinds: 'Tous les usages',
-    kinds: { chat: 'Chat', naming: 'Nommage', compaction: 'Compactage', memory: 'Mémoire', vision: 'Vision', subagent: 'Sous-agent', benchmark: 'Benchmark', tool: 'Outils', reasoning: 'Choix de la réflexion', validation: 'Validation', test: 'Test', other: 'Autre' },
+    kinds: { chat: 'Chat', naming: 'Nommage', compaction: 'Compactage', memory: 'Mémoire', vision: 'Vision', subagent: 'Sous-agent', benchmark: 'Benchmark', tool: 'Outils', reasoning: 'Choix de la réflexion', validation: 'Validation', decision: 'Décision', transcription: 'Transcription', test: 'Test', other: 'Autre' },
     requests: 'Requêtes',
     input: 'Tokens en entrée',
     output: 'Tokens en sortie',

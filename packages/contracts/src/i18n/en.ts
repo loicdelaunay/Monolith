@@ -1894,7 +1894,7 @@ export const en: Messages = {
     periods: { 7: '7 days', 30: '30 days', 90: '90 days', 365: '1 year' },
     allProviders: 'All connections',
     allKinds: 'All usages',
-    kinds: { chat: 'Chat', naming: 'Naming', compaction: 'Compaction', memory: 'Memory', vision: 'Vision', subagent: 'Subagent', benchmark: 'Benchmark', tool: 'Tools', reasoning: 'Reasoning choice', validation: 'Validation', test: 'Test', other: 'Other' },
+    kinds: { chat: 'Chat', naming: 'Naming', compaction: 'Compaction', memory: 'Memory', vision: 'Vision', subagent: 'Subagent', benchmark: 'Benchmark', tool: 'Tools', reasoning: 'Reasoning choice', validation: 'Validation', decision: 'Decision', transcription: 'Transcription', test: 'Test', other: 'Other' },
     requests: 'Requests',
     input: 'Input tokens',
     output: 'Output tokens',

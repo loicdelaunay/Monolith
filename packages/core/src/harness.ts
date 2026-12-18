@@ -65,6 +65,8 @@ import { webSearchTool } from './tools/web.ts';
 import { WebHttpClient, webHttpTools } from './tools/web-http.ts';
 import { discoverSkills, PYTHON_TOOLS, ragTools, skillTools } from './tools/knowledge.ts';
 import { HttpClient } from './providers/http.ts';
+import { DecisionService } from './services/decision.ts';
+import { ELEPHANT_SERVER_FILE, ELEPHANT_SERVER_PY } from './local/elephant-server.ts';
 import { trustSystemCertificates } from './net/certificates.ts';
 import { OpenAICompatibleAdapter } from './providers/openai-compatible.ts';
 import { GeminiAdapter } from './providers/gemini.ts';
@@ -118,6 +120,7 @@ export class Harness {
   readonly dataDir: ResolvedDataDir;
   readonly db: Database;
   readonly secrets: SecretStore;
+  readonly decision: DecisionService;
   readonly settings: SettingsService;
   readonly projects: ProjectService;
   readonly conversations: ConversationService;
@@ -266,6 +269,19 @@ export class Harness {
     this.webHttp = new WebHttpClient(join(this.layout.workspace, 'web'));
     this.local = new LocalModelService({ dir: join(this.layout.root, 'local'), events: this.events, settings: () => this.settings.get(), secrets: this.secrets, logger: this.logger, ...(options.localEndpoints ?? {}) });
     this.studio = new StudioService({ db: this.db, providers: this.providers, usage: this.usage, attachments: this.attachments, events: this.events, http, settings: () => this.settings.get() });
+    this.decision = new DecisionService({
+      db: this.db,
+      events: this.events,
+      http,
+      secrets: this.secrets,
+      usage: this.usage,
+      settings: () => this.settings.get(),
+      providerName: (id) => this.providers.list().find((p) => p.id === id)?.name ?? null,
+      complete: async (providerId, model, messages, signal) => (await this.studio.complete(await this.studio.target(providerId, model), messages, 'decision', signal)).text,
+    });
+    this.events.on('settings.changed', () => this.decision.onSettings());
+    // Au démarrage : essai du modèle de décision dédié s'il n'a pas répondu depuis un jour (rien sans modèle dédié).
+    setTimeout(() => this.decision.onSettings(), 4000).unref?.();
     this.assets = new AssetService(join(this.layout.workspace, 'assets'), this.events);
     this.memory = new MemoryService(this.db, this.events, () => this.settings.get().memory.maxItems);
     this.localAi = new LocalAiService({ dir: join(this.layout.root, 'local', 'ai'), events: this.events, logger: this.logger, ...(options.localAi ?? {}) });
@@ -319,6 +335,7 @@ export class Harness {
       customSkills: (roots, settings) => discoverSkills(this.layout.skills, roots, settings),
       vision: { cached: (id) => this.studio.cachedDescription(id), ensure: (id, signal) => this.studio.ensureDescription(id, signal) },
       server: { collabPrompt: (c) => this.server.collabPrompt(c), teamPrompt: (st) => this.server.teamPrompt(st) },
+      decision: this.decision,
       transcript: (id, budget) => this.history.transcript(id, budget).text,
     });
     this.subagents = new SubagentService({
@@ -839,6 +856,12 @@ export class Harness {
         return { current: lines.find((l) => l.startsWith('*'))?.slice(1) ?? null, branches: lines.map((l) => l.slice(1)) };
       },
       'server.status': () => this.server.status(),
+      'decision.status': () => this.decision.status(),
+      'decision.setKey': (p) => this.decision.setKey(p.key),
+      'decision.test': () => this.decision.test(),
+      'decision.gpu': () => this.decision.gpu(),
+      'decision.serverScript': () => ({ fileName: ELEPHANT_SERVER_FILE, content: ELEPHANT_SERVER_PY }),
+      'decision.decide': (p) => this.decision.decide(p.state, p.questions, AbortSignal.timeout(90_000)),
       'server.connect': (p) => this.server.connect(p),
       'server.disconnect': () => this.server.disconnect(),
       'server.setSpace': (p) => this.server.setSpace(p.spaceId),

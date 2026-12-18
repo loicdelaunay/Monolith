@@ -443,7 +443,7 @@ export interface CatalogModel {
 
 export interface UsageRecord {
   id: Id;
-  kind: 'chat' | 'naming' | 'compaction' | 'memory' | 'vision' | 'subagent' | 'benchmark' | 'tool' | 'validation' | 'reasoning' | 'test' | 'other';
+  kind: 'chat' | 'naming' | 'compaction' | 'memory' | 'vision' | 'subagent' | 'benchmark' | 'tool' | 'validation' | 'reasoning' | 'decision' | 'transcription' | 'test' | 'other';
   conversationId: Id | null;
   projectId: Id | null;
   providerId: Id | null;

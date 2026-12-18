@@ -1,0 +1,69 @@
+/**
+ * Modèle de décision : répond à des questions fermées (choix, oui/non, score) par des probabilités,
+ * en une passe. Baseten Elephant (API Baseten ou serveur local avec GPU), ou n'importe quelle connexion
+ * (réponse JSON). Sert à « Auto intelligent », au validateur du mode Automatique et au Contrôle rapide.
+ */
+
+/**
+ * conversation : modèle de la conversation (pas de modèle dédié) ; provider : une connexion (réglages
+ * chat.smartReasoningProviderId / smartReasoningModel) ; baseten : Elephant par l'API Baseten ; local :
+ * serveur Elephant local (même format que l'API Baseten).
+ */
+export type DecisionSource = 'conversation' | 'provider' | 'baseten' | 'local';
+
+export type DecisionQuestion =
+  | { type: 'choice'; instructions: string; criteria: Record<string, string> }
+  | { type: 'noul'; instructions: string; criteria?: string }
+  | { type: 'score'; instructions: string; criteria: string[] };
+
+export type DecisionAnswer =
+  | { type: 'choice'; choice: string; probabilities: Record<string, number>; confidence: number | null }
+  | { type: 'noul'; noul: number }
+  | { type: 'score'; score: number; probabilities: Record<string, number> };
+
+/** État soumis : texte, objet JSON, ou conversation `{ messages }` (images en `image_url`). */
+export type DecisionState = string | Record<string, unknown>;
+
+export interface DecisionResult {
+  answers: Record<string, DecisionAnswer>;
+  /** elephant : probabilités calibrées du modèle de décision ; model : estimation par un modèle de chat. */
+  by: 'elephant' | 'model';
+  model: string;
+  latencyMs: number;
+}
+
+export interface DecisionCheck {
+  ok: boolean;
+  at: string;
+  latencyMs: number | null;
+  error: string | null;
+}
+
+export interface DecisionStatus {
+  source: DecisionSource;
+  /** Un modèle de décision dédié est choisi (pas celui de la conversation). */
+  dedicated: boolean;
+  /** Nom affiché (« Elephant 9B — API Baseten », « Serveur local », « Connexion / modèle »). */
+  label: string | null;
+  /** Clé API Baseten enregistrée (chiffrée) et ses derniers caractères. */
+  keySaved: boolean;
+  keyHint: string | null;
+  /** Dernier essai : le modèle dédié répond-il ? null : jamais essayé avec ces réglages. */
+  check: DecisionCheck | null;
+}
+
+/** Carte graphique NVIDIA du poste (runtime local d'Elephant : CUDA). */
+export interface DecisionGpu {
+  available: boolean;
+  name: string | null;
+  memoryMb: number | null;
+  /** Mémoire suffisante pour les poids BF16 (~18,8 Go) avec une marge. */
+  enough: boolean;
+  detail: string;
+}
+
+export const ELEPHANT_MODEL = 'decision-models/baseten-elephant-9b-latest';
+export const BASETEN_DECISION_URL = 'https://inference.baseten.co/v1/systemone';
+export const ELEPHANT_LOCAL_URL = 'http://127.0.0.1:8765';
+/** Mémoire vidéo conseillée pour Elephant 9B en BF16 (poids de 18,8 Go). */
+export const ELEPHANT_MIN_VRAM_MB = 22_000;

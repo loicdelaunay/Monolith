@@ -15,11 +15,14 @@ export interface ShortcutItem {
 import type { PermissionPolicy, SubagentPreset } from './tools.ts';
 import type { UpdateMode } from './updates.ts';
 import type { CustomTheme } from './theme.ts';
+import type { DecisionSource } from './decision.ts';
 
 export type Language = 'system' | 'fr' | 'en';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ReasoningDisplay = 'none' | 'collapsed' | 'expanded';
 export type Density = 'compact' | 'comfortable';
+/** Taille du modèle Whisper local (reconnaissance vocale). */
+export type WhisperSize = 'tiny' | 'base' | 'small';
 /** Contrôle du bureau Windows : automatique (UI Automation d'abord), UI Automation seule, ou saisie physique. */
 export type DesktopInputMode = 'auto' | 'uia' | 'legacy';
 /** Navigateur piloté par l'IA : intégré à Monolith, ou Chrome du poste via Chrome DevTools MCP. */
@@ -107,6 +110,46 @@ export interface Settings {
   cli: {
     theme: string;
   };
+  /** Modèle de décision (Réglages › Fonctions IA). Connexion : chat.smartReasoningProviderId / smartReasoningModel. */
+  decision: {
+    source: DecisionSource;
+    /** Modèle Baseten (API) ; Elephant 9B par défaut. */
+    basetenModel: string;
+    /** Serveur Elephant local (POST /v1/systemone, même format que l'API Baseten). */
+    localUrl: string;
+    /** Validateur du mode Automatique par le modèle de décision : probabilité de risque à partir de laquelle l'accord est demandé. */
+    riskThreshold: number;
+  };
+  /** Reconnaissance vocale (bouton micro) et conversation vocale. */
+  voice: {
+    /** local : Whisper sur le poste (IA locale) ; api : transcription par une connexion compatible OpenAI. */
+    engine: 'local' | 'api';
+    localModel: WhisperSize;
+    apiProviderId: Id | null;
+    apiModel: string;
+    /** Langue parlée (code ISO 639-1) ; auto : détectée. */
+    language: string;
+    /** Conversation vocale : envoi après ce silence (ms). */
+    silenceMs: number;
+    /** Conversation vocale : réponse lue à voix haute (synthèse vocale du système). */
+    readAloud: boolean;
+    /** Voix de la synthèse (nom) ; vide : voix par défaut du système pour la langue. */
+    voiceName: string;
+    rate: number;
+  };
+  /** Contrôle rapide (Windows) : piloter l'ordinateur à la voix ou au clavier, comme OpenAI Skydive. */
+  quickControl: {
+    enabled: boolean;
+    /** Modèle de raisonnement en renfort (facultatif) : découpe la demande, écrit le texte à saisir, reprend la main quand la décision hésite. */
+    helperProviderId: Id | null;
+    helperModel: string | null;
+    /** Probabilité minimale pour agir sans renfort. */
+    confidence: number;
+    /** Pause annulable avant une action risquée (envoyer, supprimer, payer, publier), en secondes. */
+    confirmDelaySec: number;
+    /** Étapes maximum par demande (garde-fou). */
+    maxSteps: number;
+  };
   agent: {
     /** Tours d'outils maximum par réponse. */
     maxToolRounds: number;
@@ -126,7 +169,8 @@ export interface Settings {
   permissions: {
     policy: PermissionPolicy;
     /** Validateur du mode Automatique : LANCET Nano local (commandes) ou modèle d'une connexion ; none : tout est demandé. */
-    validator: 'none' | 'lancet' | 'model';
+    /** decision : modèle de décision (probabilité que l'action soit risquée, comparée au seuil). */
+    validator: 'none' | 'lancet' | 'model' | 'decision';
     validatorProviderId: Id | null;
     validatorModel: string | null;
   };
@@ -333,6 +377,31 @@ export const DEFAULT_SETTINGS: Settings = {
   cli: {
     theme: 'monolith',
   },
+  voice: {
+    engine: 'local',
+    localModel: 'tiny',
+    apiProviderId: null,
+    apiModel: 'whisper-1',
+    language: 'auto',
+    silenceMs: 1200,
+    readAloud: true,
+    voiceName: '',
+    rate: 1,
+  },
+  quickControl: {
+    enabled: true,
+    helperProviderId: null,
+    helperModel: null,
+    confidence: 0.6,
+    confirmDelaySec: 3,
+    maxSteps: 40,
+  },
+  decision: {
+    source: 'conversation',
+    basetenModel: 'decision-models/baseten-elephant-9b-latest',
+    localUrl: 'http://127.0.0.1:8765',
+    riskThreshold: 0.3,
+  },
   agent: {
     maxToolRounds: 40,
     commandTimeoutSec: 120,
@@ -505,6 +574,12 @@ export const SETTINGS_BOUNDS = {
   'layout.panelWidth': [320, 1400],
   'chat.compactThreshold': [40, 95],
   'chat.compactKeepTurns': [1, 20],
+  'decision.riskThreshold': [0.05, 0.95],
+  'voice.silenceMs': [500, 5000],
+  'voice.rate': [0.5, 2],
+  'quickControl.confidence': [0.3, 0.95],
+  'quickControl.confirmDelaySec': [0, 15],
+  'quickControl.maxSteps': [5, 200],
   'agent.maxToolRounds': [1, 200],
   'agent.commandTimeoutSec': [5, 3600],
   'agent.maxResultChars': [2000, 200_000],
@@ -532,9 +607,15 @@ export const SETTINGS_BOUNDS = {
 } as const satisfies Record<string, readonly [number, number]>;
 
 /** Validateur effectif du mode Automatique (un modèle configuré avant l'option `validator` reste utilisé). */
-export function effectiveValidator(p: Settings['permissions']): 'none' | 'lancet' | 'model' {
+export function effectiveValidator(p: Settings['permissions']): 'none' | 'lancet' | 'model' | 'decision' {
   if (p.validator !== 'none') return p.validator;
   return p.validatorProviderId !== null && p.validatorModel ? 'model' : 'none';
+}
+
+/** Source effective du modèle de décision (un modèle choisi avant la carte « Modèle de décision » reste utilisé). */
+export function effectiveDecisionSource(s: Settings): Settings['decision']['source'] {
+  if (s.decision.source === 'conversation' && s.chat.smartReasoningProviderId !== null && s.chat.smartReasoningModel) return 'provider';
+  return s.decision.source;
 }
 
 /** Source effective des embeddings du RAG. */

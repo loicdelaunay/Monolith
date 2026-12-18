@@ -1,3 +1,4 @@
+import type { DecisionGpu, DecisionQuestion, DecisionResult, DecisionState, DecisionStatus } from './decision.ts';
 import type {
   CatalogModel,
   ConnectionTestResult,
@@ -417,6 +418,18 @@ export interface HarnessApi {
   'localai.installFrom': { params: { component: LocalAiComponent; paths: string[] }; result: LocalAiStatus };
   'localai.cancel': { params: void; result: void };
   'server.status': { params: void; result: ServerStatus };
+
+  /** Modèle de décision (Réglages › Fonctions IA). */
+  'decision.status': { params: void; result: DecisionStatus };
+  /** Clé API Baseten (chiffrée) ; null ou vide : supprimée. */
+  'decision.setKey': { params: { key: string | null }; result: DecisionStatus };
+  /** Essai du modèle de décision dédié (question oui/non courte) ; résultat gardé pour ces réglages. */
+  'decision.test': { params: void; result: DecisionStatus };
+  /** Carte NVIDIA du poste (serveur Elephant local). */
+  'decision.gpu': { params: void; result: DecisionGpu };
+  /** Script du serveur Elephant local (à lancer sur une machine Linux ou WSL avec GPU NVIDIA). */
+  'decision.serverScript': { params: void; result: { fileName: string; content: string } };
+  'decision.decide': { params: { state: DecisionState; questions: Record<string, DecisionQuestion> }; result: DecisionResult };
   'server.connect': { params: { url: string; email: string; password: string }; result: ServerStatus };
   'server.disconnect': { params: void; result: ServerStatus };
   'server.setSpace': { params: { spaceId: number }; result: ServerStatus };
@@ -530,6 +543,7 @@ export interface HarnessEvents {
   'localai.changed': LocalAiStatus;
   'log.error': { message: string; code: string };
   'server.changed': ServerStatus;
+  'decision.changed': DecisionStatus;
   'server.memorySuggested': MemorySuggestion;
 }
 

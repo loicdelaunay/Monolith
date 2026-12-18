@@ -121,7 +121,13 @@ export class SettingsService {
       if (section === 'desktop' && (key === 'keyboardMode' || key === 'mouseMode') && !['auto', 'uia', 'legacy'].includes(String(value))) continue;
       if (section === 'subagents' && key === 'mode' && !['auto', 'forced', 'off'].includes(String(value))) continue;
       if (section === 'permissions' && key === 'policy' && !PERMISSION_POLICIES.includes(value as PermissionPolicy)) continue;
-      if (section === 'permissions' && key === 'validator' && !['none', 'lancet', 'model'].includes(String(value))) continue;
+      if (section === 'permissions' && key === 'validator' && !['none', 'lancet', 'model', 'decision'].includes(String(value))) continue;
+      if (section === 'voice' && key === 'engine' && !['local', 'api'].includes(String(value))) continue;
+      if (section === 'voice' && key === 'localModel' && !['tiny', 'base', 'small'].includes(String(value))) continue;
+      if (section === 'voice' && key === 'language' && !(typeof value === 'string' && /^(auto|[a-z]{2,3})$/.test(value))) continue;
+      if (section === 'voice' && (key === 'apiModel' || key === 'voiceName') && typeof value === 'string') v = value.replace(/[\r\n]/g, '').trim().slice(0, 120);
+      if (section === 'decision' && key === 'source' && !['conversation', 'provider', 'baseten', 'local'].includes(String(value))) continue;
+      if (section === 'decision' && (key === 'localUrl' || key === 'basetenModel') && typeof value === 'string') v = value.replace(/[\r\n\s]/g, '').slice(0, 300);
       if (section === 'rag' && key === 'embeddingSource' && !['none', 'local', 'provider'].includes(String(value))) continue;
       if (section === 'updates' && key === 'mode' && !['off', 'notify', 'auto'].includes(String(value))) continue;
       const bounds = (SETTINGS_BOUNDS as Record<string, readonly [number, number]>)[`${section}.${key}`];
