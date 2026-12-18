@@ -40,6 +40,12 @@ export const fr = {
     seconds: 's',
   },
   update: {
+    toastTitle: 'Monolith {version} est disponible',
+    toastDetail: 'Téléchargement vérifié puis redémarrage pour l’installer ; vos conversations sont conservées.',
+    toastDetailPage: 'Ouvrez la page de la version pour la télécharger.',
+    toastInstall: 'Mettre à jour',
+    toastPage: 'Ouvrir la page',
+    toastLater: 'Plus tard',
     available: 'Mise à jour {version} disponible — cliquer pour l’installer (Monolith redémarre)',
     ready: 'Mise à jour {version} prête — cliquer pour redémarrer et l’installer',
     downloading: 'Téléchargement de la mise à jour {version}… {percent} %',
@@ -348,6 +354,9 @@ export const fr = {
     by: { decision: 'décision', helper: 'raisonnement', user: 'vous' },
   },
   voice: {
+    noInput: 'Le micro n’envoie aucun son',
+    noInputHint: 'Vérifiez le micro choisi par Windows (Paramètres › Confidentialité › Microphone : autoriser les applications de bureau) et qu’il n’est pas coupé.',
+    noSpeech: 'Aucune parole entendue : le micro semble trop faible ou coupé.',
     dictate: 'Dicter (reconnaissance vocale)',
     stopDictation: 'Arrêter et transcrire',
     conversation: 'Conversation vocale',

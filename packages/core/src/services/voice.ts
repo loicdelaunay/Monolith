@@ -53,14 +53,23 @@ export class VoiceService {
     return { engine: 'api', ready: provider.enabled, label: `${provider.name} / ${v.apiModel}`, detail: provider.enabled ? null : `La connexion « ${provider.name} » est désactivée.` };
   }
 
-  async transcribe(audioBase64: string, signal: AbortSignal): Promise<VoiceTranscript> {
+  /** Whisper local : le modèle se charge pendant qu'on parle, pas à la première phrase. */
+  prepare(): void {
+    const v = this.deps.settings().voice;
+    if (v.engine === 'local') this.deps.localAi.prepare(`whisper-${v.localModel}`);
+  }
+
+  async transcribe(audioBase64: string, signal: AbortSignal, hints: { prompt?: string; language?: string } = {}): Promise<VoiceTranscript> {
     if (typeof audioBase64 !== 'string' || audioBase64.length < 100) throw new HarnessError('invalid_argument', 'Enregistrement vide.');
     const v = this.deps.settings().voice;
-    const language = v.language === 'auto' ? null : v.language;
+    // Langue réglée, sinon celle détectée au premier segment (une phrase courte se détecte mal).
+    const hinted = typeof hints.language === 'string' && /^[a-z]{2,3}$/.test(hints.language) ? hints.language : null;
+    const language = v.language === 'auto' ? hinted : v.language;
+    const prompt = typeof hints.prompt === 'string' && hints.prompt.trim() ? hints.prompt.slice(-400) : null;
     const started = performance.now();
     const seconds = Math.round((Buffer.byteLength(audioBase64, 'base64') / 4 / 16000) * 10) / 10;
     if (v.engine === 'local') {
-      const r = await this.deps.localAi.transcribe(v.localModel, audioBase64, language, signal);
+      const r = await this.deps.localAi.transcribe(v.localModel, audioBase64, language, signal, prompt);
       return { text: r.text, language: r.language, engine: 'local', model: `whisper-${v.localModel}`, seconds, ms: Math.round(performance.now() - started) };
     }
     if (v.apiProviderId === null) throw new HarnessError('invalid_argument', 'Aucune connexion choisie pour la transcription (Réglages › Fonctions IA).');
@@ -73,6 +82,7 @@ export class VoiceService {
       form.append('model', v.apiModel);
       form.append('response_format', 'json');
       if (language) form.append('language', language);
+      if (prompt) form.append('prompt', prompt);
       const headers: Record<string, string> = { ...conn.options.headers };
       if (conn.apiKey) headers.authorization = `Bearer ${conn.apiKey}`;
       const r = await (this.deps.fetch ?? fetch)(`${conn.baseUrl.replace(/\/+$/, '')}/audio/transcriptions`, { method: 'POST', headers, body: form, signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) });

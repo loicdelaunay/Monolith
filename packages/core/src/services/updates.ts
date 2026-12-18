@@ -102,9 +102,9 @@ export class UpdateService {
     return structuredClone(this.st);
   }
 
-  /** Vérification au démarrage, puis à l'intervalle réglé (2 h par défaut), sauf en mode « off ». */
+  /** Vérification dès le démarrage (quelques secondes, le temps que l'interface s'affiche), puis à l'intervalle réglé (2 h par défaut), sauf en mode « off ». */
   start(): void {
-    this.first = setTimeout(() => this.tick(), 15_000);
+    this.first = setTimeout(() => this.tick(), 3_000);
     this.timer = setInterval(() => this.tick(), TICK_MS);
     this.first.unref();
     this.timer.unref();

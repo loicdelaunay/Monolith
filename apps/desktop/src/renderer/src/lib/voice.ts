@@ -1,37 +1,42 @@
 /**
  * Voix dans l'interface : enregistrement du micro en PCM float32 mono 16 kHz (format attendu par
- * Whisper et par voice.transcribe), niveau sonore, détection de fin de phrase (silence) pour la
- * conversation vocale, et lecture à voix haute par la synthèse vocale du système.
+ * Whisper et par voice.transcribe), niveau sonore, détection de la parole (pauses pour la transcription
+ * en direct, silence final pour la conversation vocale), et lecture à voix haute.
  */
 
 export interface Recorder {
   /** Niveau RMS courant (0 à 1), pour l'indicateur. */
-  readonly level: () => number;
-  /** Durée enregistrée (s). */
-  readonly seconds: () => number;
-  /** Arrête et rend l'audio (base64, float32 little-endian, 16 kHz) ; null si rien n'a été dit. */
-  stop(): Promise<{ base64: string; seconds: number; speech: boolean } | null>;
-  cancel(): void;
+  level(): number;
+  /** Temps écoulé depuis le début (s), même si le micro n'envoie rien. */
+  seconds(): number;
+  /** Échantillons reçus (16 kHz). */
+  samples(): number;
+  /** De la parole a été entendue (sinon : micro muet, ou silence). */
+  speech(): boolean;
+  /** La parole est en cours (pas en pause). */
+  speaking(): boolean;
+  /** Audio entre deux positions (échantillons), en base64 float32 little-endian. */
+  slice(from: number, to?: number): string;
+  /** Arrête l'enregistrement (l'audio reste lisible avec `slice`). */
+  stop(): void;
 }
 
 export interface RecordOptions {
-  /** Conversation vocale : appelé après `silenceMs` de silence suivant de la parole. */
+  /** Pause dans la parole (fin de phrase) : position de début du silence, pour valider un segment. */
+  onPause?: (atSample: number) => void;
+  pauseMs?: number;
+  /** Conversation vocale : silence prolongé après de la parole (envoi). */
   onSilence?: () => void;
   silenceMs?: number;
-  onLevel?: (rms: number) => void;
+  /** Aucun son reçu du micro après 2 secondes (micro coupé, autorisation Windows). */
+  onNoInput?: () => void;
 }
 
-const SAMPLE_RATE = 16000;
+export const SAMPLE_RATE = 16000;
+const FRAME = 2048;
 
-function toBase64(chunks: Float32Array[]): string {
-  const total = chunks.reduce((n, c) => n + c.length, 0);
-  const all = new Float32Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    all.set(c, at);
-    at += c.length;
-  }
-  const bytes = new Uint8Array(all.buffer);
+function toBase64(data: Float32Array): string {
+  const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
@@ -42,55 +47,91 @@ export async function startRecording(options: RecordOptions = {}): Promise<Recor
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   // Le navigateur rééchantillonne l'entrée à 16 kHz.
   const ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
+  // Contexte créé après l'attente du micro : il peut démarrer suspendu.
+  if (ctx.state === 'suspended') await ctx.resume().catch(() => undefined);
   const source = ctx.createMediaStreamSource(stream);
-  const processor = ctx.createScriptProcessor(4096, 1, 1);
-  const chunks: Float32Array[] = [];
+  const processor = ctx.createScriptProcessor(FRAME, 1, 1);
+  const started = performance.now();
+  let buffer = new Float32Array(SAMPLE_RATE * 30);
+  let length = 0;
   let level = 0;
-  // Détection de la parole : seuil au-dessus du bruit de fond mesuré au début.
-  let noise = 0.01;
-  let calibrating = 6;
+  // Bruit de fond : niveau le plus bas des 3 dernières secondes. La parole a toujours de courts creux
+  // entre les mots, et un bruit qui monte (gain automatique du micro) est suivi au lieu d'être pris
+  // pour de la parole sans fin, ce qui empêchait l'envoi après un silence.
+  const recent: number[] = [];
+  const span = Math.ceil((SAMPLE_RATE * 3) / FRAME);
+  let voiced = 0;
   let speech = false;
-  let lastVoice = performance.now();
+  let speaking = false;
+  let silenceSince: number | null = null;
+  let pauseFired = false;
   let silenceFired = false;
   processor.onaudioprocess = (e) => {
-    const data = new Float32Array(e.inputBuffer.getChannelData(0));
-    chunks.push(data);
+    const data = e.inputBuffer.getChannelData(0);
+    if (length + data.length > buffer.length) {
+      const grown = new Float32Array(buffer.length * 2);
+      grown.set(buffer.subarray(0, length));
+      buffer = grown;
+    }
+    buffer.set(data, length);
+    length += data.length;
     let sum = 0;
     for (let i = 0; i < data.length; i++) sum += data[i]! * data[i]!;
     level = Math.sqrt(sum / data.length);
-    options.onLevel?.(level);
-    if (calibrating > 0) {
-      calibrating--;
-      noise = Math.max(0.004, (noise + level) / 2);
-      return;
-    }
-    const threshold = Math.max(0.015, noise * 3);
+    recent.push(level);
+    if (recent.length > span) recent.shift();
+    const floor = Math.min(...recent);
+    const threshold = Math.max(0.006, floor * 2.5);
     if (level > threshold) {
-      speech = true;
-      lastVoice = performance.now();
-    } else if (speech && !silenceFired && options.onSilence && performance.now() - lastVoice > (options.silenceMs ?? 1200)) {
-      silenceFired = true;
-      options.onSilence();
+      voiced++;
+      // Deux trames de suite (≈ 250 ms) : de la parole, pas un clic.
+      if (voiced >= 2) {
+        speech = true;
+        speaking = true;
+        silenceSince = null;
+        pauseFired = false;
+        silenceFired = false;
+      }
+    } else {
+      voiced = 0;
+      if (speech) {
+        silenceSince ??= length - data.length;
+        const ms = ((length - silenceSince) / SAMPLE_RATE) * 1000;
+        if (ms > (options.pauseMs ?? 600) && !pauseFired) {
+          pauseFired = true;
+          speaking = false;
+          options.onPause?.(silenceSince);
+        }
+        if (ms > (options.silenceMs ?? 1200) && !silenceFired) {
+          silenceFired = true;
+          options.onSilence?.();
+        }
+      }
     }
   };
   source.connect(processor);
   processor.connect(ctx.destination);
-  const close = () => {
-    processor.disconnect();
-    source.disconnect();
-    stream.getTracks().forEach((t) => t.stop());
-    void ctx.close();
-  };
-  const seconds = () => chunks.reduce((n, c) => n + c.length, 0) / SAMPLE_RATE;
+  const noInput = setTimeout(() => {
+    if (length === 0) options.onNoInput?.();
+  }, 2000);
+  let stopped = false;
   return {
     level: () => level,
-    seconds,
-    async stop() {
-      close();
-      if (chunks.length === 0) return null;
-      return { base64: toBase64(chunks), seconds: seconds(), speech };
+    seconds: () => (performance.now() - started) / 1000,
+    samples: () => length,
+    speech: () => speech,
+    speaking: () => speaking,
+    slice: (from, to) => toBase64(buffer.slice(Math.max(0, from), Math.min(length, to ?? length))),
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(noInput);
+      processor.onaudioprocess = null;
+      processor.disconnect();
+      source.disconnect();
+      stream.getTracks().forEach((t) => t.stop());
+      void ctx.close();
     },
-    cancel: close,
   };
 }
 
@@ -121,7 +162,7 @@ export function voices(): Promise<SpeechSynthesisVoice[]> {
   });
 }
 
-/** Lit un texte ; se résout à la fin de la lecture (ou à son arrêt). */
+/** Lit un texte avec une voix du système ; se résout à la fin de la lecture (ou à son arrêt). */
 export async function speak(text: string, opts: { voiceName?: string; rate?: number; lang?: string } = {}): Promise<void> {
   if (typeof speechSynthesis === 'undefined' || !text.trim()) return;
   speechSynthesis.cancel();

@@ -144,6 +144,7 @@ export class LocalAiService {
   private readonly pypi: string;
   private readonly manifests: Record<LocalAiComponent, ModelManifest>;
   private readonly workers = new Map<LocalAiComponent, PyWorker>();
+  private readonly starting = new Map<LocalAiComponent, Promise<PyWorker>>();
   private readonly idleTimers = new Map<LocalAiComponent, NodeJS.Timeout>();
   private job: { progress: LocalAiProgress; controller: AbortController } | null = null;
 
@@ -493,15 +494,28 @@ export class LocalAiService {
   // Utilisation
   // ---------------------------------------------------------------------------
 
-  private async worker(id: LocalAiComponent): Promise<PyWorker> {
+  private worker(id: LocalAiComponent): Promise<PyWorker> {
     const existing = this.workers.get(id);
-    if (existing?.alive) return this.touch(id, existing);
-    const bridge = join(this.o.dir, `${id}_bridge.py`);
-    writeFileSync(bridge, id === 'lancet' ? LANCET_BRIDGE : isWhisper(id) ? WHISPER_BRIDGE : EMBEDDINGS_BRIDGE);
-    const w = new PyWorker(this.python, ['-I', '-B', '-u', bridge, this.componentDir(id), this.siteDir(id)], this.env());
-    await w.start(120_000);
-    this.workers.set(id, w);
-    return this.touch(id, w);
+    if (existing?.alive) return Promise.resolve(this.touch(id, existing));
+    // Démarrage déjà en cours (préchargement) : le même processus est attendu.
+    const pending = this.starting.get(id);
+    if (pending) return pending;
+    const start = (async () => {
+      const bridge = join(this.o.dir, `${id}_bridge.py`);
+      writeFileSync(bridge, id === 'lancet' ? LANCET_BRIDGE : isWhisper(id) ? WHISPER_BRIDGE : EMBEDDINGS_BRIDGE);
+      const w = new PyWorker(this.python, ['-I', '-B', '-u', bridge, this.componentDir(id), this.siteDir(id)], this.env());
+      await w.start(120_000);
+      this.workers.set(id, w);
+      return this.touch(id, w);
+    })().finally(() => this.starting.delete(id));
+    this.starting.set(id, start);
+    return start;
+  }
+
+  /** Charge le modèle à l'avance (reconnaissance vocale : dès l'appui sur le micro), sans attendre. */
+  prepare(id: LocalAiComponent): void {
+    if (!this.installed(id)) return;
+    this.worker(id).catch(() => undefined);
   }
 
   /** Arrêt du processus après 10 minutes sans requête. */
@@ -554,12 +568,12 @@ export class LocalAiService {
    * Reconnaissance vocale : audio PCM float32 mono 16 kHz (base64), langue imposée ou détectée.
    * Le premier appel charge le modèle (quelques secondes) ; le processus reste prêt 10 minutes.
    */
-  async transcribe(size: 'tiny' | 'base' | 'small', audioBase64: string, language: string | null, signal?: AbortSignal): Promise<{ text: string; language: string | null }> {
+  async transcribe(size: 'tiny' | 'base' | 'small', audioBase64: string, language: string | null, signal?: AbortSignal, prompt: string | null = null): Promise<{ text: string; language: string | null }> {
     const id = `whisper-${size}` as const;
     if (!this.installed(id)) throw new HarnessError('unavailable', `Whisper ${size} non installé (Réglages › Fonctions IA › Reconnaissance vocale).`);
     if (audioBase64.length > 60 * 1024 * 1024) throw new HarnessError('invalid_argument', 'Enregistrement trop long (environ 15 minutes au plus).');
     const w = await this.worker(id);
-    const r = await w.request({ audio: audioBase64, language }, 10 * 60_000, signal);
+    const r = await w.request({ audio: audioBase64, language, prompt }, 10 * 60_000, signal);
     if (typeof r.error === 'string') throw new HarnessError('provider_stream', `Reconnaissance vocale : ${r.error}`);
     return { text: typeof r.text === 'string' ? r.text : '', language: typeof r.language === 'string' ? r.language : null };
   }

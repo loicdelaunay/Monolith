@@ -1,5 +1,12 @@
+<script lang="ts">
+/** Versions déjà annoncées par une notification (une fois par lancement). */
+const announced = new Set<string>();
+</script>
+
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import Toast from 'primevue/toast';
+import Button from 'primevue/button';
 import { useI18n } from 'vue-i18n';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from 'primevue/usetoast';
@@ -27,6 +34,21 @@ const label = computed(() => {
   if (!s.installable) return t('update.openPage', { version: version.value });
   return s.status === 'ready' ? t('update.ready', { version: version.value }) : t('update.available', { version: version.value });
 });
+
+// Nouvelle version trouvée (vérifiée au démarrage, puis toutes les 2 h) : annoncée une fois, avec un bouton.
+watch(
+  () => [u.value?.status, version.value] as const,
+  ([status, v]) => {
+    if (status !== 'available' || !v || announced.has(v)) return;
+    announced.add(v);
+    toast.add({ group: 'update', severity: 'success', summary: t('update.toastTitle', { version: v }), detail: u.value?.installable ? t('update.toastDetail') : t('update.toastDetailPage'), life: 30000 });
+  },
+  { immediate: true },
+);
+function updateFromToast(close: () => void) {
+  close();
+  void click();
+}
 
 /** Téléchargement lancé depuis ce bouton : l'installation suit dès que le paquet est vérifié. */
 const installAfterDownload = ref(false);
@@ -81,6 +103,21 @@ function install() {
   >
     <i class="pi" :class="u?.status === 'installing' ? 'pi-spin pi-spinner' : 'pi-download'" />
   </button>
+  <Toast group="update" position="top-right" :style="{ top: '52px' }">
+    <template #container="{ message, closeCallback }">
+      <div class="update-toast" role="alert">
+        <i class="pi pi-download" />
+        <div class="text">
+          <strong>{{ message.summary }}</strong>
+          <span>{{ message.detail }}</span>
+        </div>
+        <div class="actions">
+          <Button :label="u?.installable ? t('update.toastInstall') : t('update.toastPage')" size="small" @click="updateFromToast(closeCallback)" />
+          <Button :label="t('update.toastLater')" size="small" severity="secondary" text @click="closeCallback" />
+        </div>
+      </div>
+    </template>
+  </Toast>
 </template>
 
 <style scoped>
@@ -115,6 +152,34 @@ function install() {
 }
 .mh-update.installing {
   cursor: progress;
+}
+.update-toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  border-radius: var(--mh-radius);
+  border: 1px solid color-mix(in srgb, #23a55a 50%, var(--mh-border));
+  background: var(--mh-elevated);
+  color: var(--mh-text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 22%);
+}
+.update-toast > .pi {
+  color: #23a55a;
+  font-size: 18px;
+}
+.update-toast .text {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.update-toast .actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
 }
 @keyframes mh-update-pulse {
   70% {

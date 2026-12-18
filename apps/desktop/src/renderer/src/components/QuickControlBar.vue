@@ -51,11 +51,11 @@ async function toggleMic() {
   if (recorder.value) {
     const r = recorder.value;
     recorder.value = null;
-    const audio = await r.stop();
-    if (!audio || audio.seconds < 0.3) return;
+    r.stop();
+    if (r.samples() < 16000 * 0.3) return;
     transcribing.value = true;
     try {
-      const out = await api.call('voice.transcribe', { audioBase64: audio.base64 });
+      const out = await api.call('voice.transcribe', { audioBase64: r.slice(0) });
       input.value = out.text.trim();
       if (input.value) await submit();
     } catch (e) {
@@ -66,7 +66,7 @@ async function toggleMic() {
     return;
   }
   try {
-    recorder.value = await startRecording({ onSilence: () => void toggleMic(), silenceMs: 1400 });
+    recorder.value = await startRecording({ onSilence: () => void toggleMic(), silenceMs: 1400, onNoInput: () => (error.value = t('voice.noInput')) });
   } catch (e) {
     error.value = errorMessage(e);
   }
@@ -100,7 +100,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   offs.forEach((f) => f());
   clearInterval(clock);
-  recorder.value?.cancel();
+  recorder.value?.stop();
 });
 const pct = (p: number | null) => (p === null ? '' : ` · ${Math.round(p * 100)} %`);
 </script>

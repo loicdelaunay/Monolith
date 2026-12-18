@@ -42,6 +42,12 @@ export const en: Messages = {
     seconds: 's',
   },
   update: {
+    toastTitle: 'Monolith {version} is available',
+    toastDetail: 'Verified download, then a restart to install it; your conversations are kept.',
+    toastDetailPage: 'Open the release page to download it.',
+    toastInstall: 'Update',
+    toastPage: 'Open page',
+    toastLater: 'Later',
     available: 'Update {version} available — click to install (Monolith restarts)',
     ready: 'Update {version} ready — click to restart and install',
     downloading: 'Downloading update {version}… {percent}%',
@@ -350,6 +356,9 @@ export const en: Messages = {
     by: { decision: 'decision', helper: 'reasoning', user: 'you' },
   },
   voice: {
+    noInput: 'The microphone sends no sound',
+    noInputHint: 'Check the microphone selected in Windows (Settings › Privacy › Microphone: allow desktop apps) and that it is not muted.',
+    noSpeech: 'No speech heard: the microphone seems too quiet or muted.',
     dictate: 'Dictate (speech recognition)',
     stopDictation: 'Stop and transcribe',
     conversation: 'Voice conversation',

@@ -434,13 +434,16 @@ export interface HarnessApi {
 
   /** Reconnaissance vocale (bouton micro) : état du moteur réglé, transcription d'un enregistrement PCM float32 mono 16 kHz. */
   'voice.status': { params: void; result: VoiceStatus };
+  /** Précharge le modèle de reconnaissance local (appui sur le micro). */
+  'voice.prepare': { params: void; result: void };
   /** Contrôle rapide (Windows) : état, démarrage d'une demande, consigne en cours de route, arrêt, réponse à la pause avant une action risquée. */
   'quick.status': { params: void; result: QuickControlStatus };
   'quick.start': { params: { instruction: string }; result: QuickControlStatus };
   'quick.guide': { params: { text: string }; result: QuickControlStatus };
   'quick.stop': { params: void; result: QuickControlStatus };
   'quick.confirm': { params: { proceed: boolean }; result: QuickControlStatus };
-  'voice.transcribe': { params: { audioBase64: string }; result: VoiceTranscript };
+  /** `prompt` : texte déjà reconnu (continuité de la transcription en direct) ; `language` : langue détectée au premier segment quand le réglage est « auto ». */
+  'voice.transcribe': { params: { audioBase64: string; prompt?: string; language?: string }; result: VoiceTranscript };
   'server.connect': { params: { url: string; email: string; password: string }; result: ServerStatus };
   'server.disconnect': { params: void; result: ServerStatus };
   'server.setSpace': { params: { spaceId: number }; result: ServerStatus };

@@ -456,21 +456,32 @@ async function attachFolder() {
   for (const err of errors) toast.add({ severity: 'error', summary: t('composer.attachmentRejected'), detail: err, life: 8000 });
 }
 
-// ---------- Voix : dictée insérée au curseur, conversation vocale envoyée telle quelle ----------
-function insertDictation(spoken: string) {
-  const el = textarea.value;
-  const pos = el?.selectionStart ?? text.value.length;
-  const before = text.value.slice(0, pos);
-  const after = text.value.slice(pos);
-  const piece = `${before && !/\s$/.test(before) ? ' ' : ''}${spoken}${after && !/^\s/.test(after) ? ' ' : ''}`;
+// ---------- Voix : transcription en direct au curseur, conversation vocale envoyée ----------
+/** Texte autour du curseur au début de la dictée : la transcription en direct s'écrit entre les deux. */
+let dictationBase: { before: string; after: string } | null = null;
+function startDictation() {
+  const pos = textarea.value?.selectionStart ?? text.value.length;
+  dictationBase = { before: text.value.slice(0, pos), after: text.value.slice(pos) };
+}
+/** Texte reconnu jusqu'ici (phrases validées et phrase en cours), affiché pendant qu'on parle. */
+function liveDictation(spoken: string): number {
+  if (!dictationBase) startDictation();
+  const { before, after } = dictationBase!;
+  const piece = spoken ? `${before && !/\s$/.test(before) ? ' ' : ''}${spoken}${after && !/^\s/.test(after) ? ' ' : ''}` : '';
   text.value = before + piece + after;
+  return before.length + piece.length;
+}
+function insertDictation(spoken: string) {
+  const end = liveDictation(spoken);
+  dictationBase = null;
   void nextTick(() => {
-    el?.focus();
-    el?.setSelectionRange(pos + piece.length, pos + piece.length);
+    textarea.value?.focus();
+    textarea.value?.setSelectionRange(end, end);
   });
 }
 async function sendVoice(spoken: string) {
-  text.value = spoken;
+  liveDictation(spoken);
+  dictationBase = null;
   await nextTick();
   await send(generating.value ? 'queue' : 'send');
 }
@@ -614,7 +625,7 @@ defineExpose({ focus: () => textarea.value?.focus() });
           <Menu ref="plusMenu" :model="plusItems" popup />
           <input ref="fileInput" type="file" multiple hidden @change="onPick" />
           <QuickSettings v-if="!guest" :conversation="conversation" />
-          <VoiceControls v-if="!guest" :conversation="conversation" @dictated="insertDictation" @send="sendVoice" />
+          <VoiceControls v-if="!guest" :conversation="conversation" @start="startDictation" @live="liveDictation" @dictated="insertDictation" @send="sendVoice" />
         </div>
         <div class="right">
           <span class="meta">

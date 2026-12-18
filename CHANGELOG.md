@@ -2,6 +2,13 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Mises à jour annoncées au démarrage** : Monolith vérifie s'il existe une version plus récente 3 secondes après son lancement (au lieu de 15), puis selon l'intervalle réglé. Une notification en haut à droite l'annonce, une fois par version, avec « Mettre à jour » (ou « Ouvrir la page » quand la version ne s'installe pas d'elle-même) et « Plus tard ».
+- **Transcription en temps réel** (dictée et conversation vocale) : chaque phrase s'écrit dans la saisie dès la pause qui la suit ; avec Whisper sur le poste, la phrase en cours s'affiche aussi pendant qu'on parle. À l'arrêt, Whisper local retranscrit l'enregistrement entier d'un coup (45 secondes au plus), plus juste que phrase par phrase. Le modèle se charge dès l'appui sur le micro, et la langue détectée au premier segment est gardée pour la suite.
+- Correction : la conversation vocale n'envoyait pas le message après le silence. Le bruit de fond était mesuré pendant la première seconde et demie, donc souvent sur la voix elle-même, et la parole n'était jamais détectée. Il est maintenant suivi en continu (niveau le plus bas des 3 dernières secondes), ce qui gère aussi un micro dont le gain monte.
+- Correction : le compteur « Dictée… 0 s » restait à 0 ; le contexte audio pouvait démarrer suspendu. Un avertissement s'affiche si le micro n'envoie aucun son (micro coupé, autorisation Windows), et « Aucune parole entendue » quand rien n'a été détecté.
+
 ## 3.0.0-alpha.51 — 2026-12-18
 
 - **Réglages › Fonctions IA** (nouvel onglet) : une carte par fonction confiée à un modèle d'appoint — modèle de décision, reconnaissance vocale, Contrôle rapide, validateur du mode Automatique, nommage automatique, vision de secours. Les anciens emplacements (Chat, Skills, Autorisations) renvoient vers l'onglet.
