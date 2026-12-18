@@ -66,6 +66,7 @@ import { WebHttpClient, webHttpTools } from './tools/web-http.ts';
 import { discoverSkills, PYTHON_TOOLS, ragTools, skillTools } from './tools/knowledge.ts';
 import { HttpClient } from './providers/http.ts';
 import { DecisionService } from './services/decision.ts';
+import { VoiceService } from './services/voice.ts';
 import { ELEPHANT_SERVER_FILE, ELEPHANT_SERVER_PY } from './local/elephant-server.ts';
 import { trustSystemCertificates } from './net/certificates.ts';
 import { OpenAICompatibleAdapter } from './providers/openai-compatible.ts';
@@ -153,6 +154,7 @@ export class Harness {
   readonly backups: BackupService;
   readonly updates: UpdateService;
   readonly localAi: LocalAiService;
+  readonly voice: VoiceService;
   readonly dashboard: DashboardService;
   readonly notifications: NotificationService;
   readonly scheduler: SchedulerService;
@@ -285,6 +287,7 @@ export class Harness {
     this.assets = new AssetService(join(this.layout.workspace, 'assets'), this.events);
     this.memory = new MemoryService(this.db, this.events, () => this.settings.get().memory.maxItems);
     this.localAi = new LocalAiService({ dir: join(this.layout.root, 'local', 'ai'), events: this.events, logger: this.logger, ...(options.localAi ?? {}) });
+    this.voice = new VoiceService({ settings: () => this.settings.get(), providers: this.providers, usage: this.usage, localAi: this.localAi });
     this.rag = new RagService(this.db, this.events, this.providers, http, () => this.settings.get(), this.localAi);
     this.sandbox = new SandboxService(this.resources, join(this.layout.workspace, 'sandboxes'));
     this.mcp = new McpService(this.db, this.events, this.secrets, this.tools, this.logger, (_ctx, name, data) => this.attachments.storeImage(name, data).id);
@@ -862,6 +865,8 @@ export class Harness {
       'decision.gpu': () => this.decision.gpu(),
       'decision.serverScript': () => ({ fileName: ELEPHANT_SERVER_FILE, content: ELEPHANT_SERVER_PY }),
       'decision.decide': (p) => this.decision.decide(p.state, p.questions, AbortSignal.timeout(90_000)),
+      'voice.status': () => this.voice.status(),
+      'voice.transcribe': (p) => this.voice.transcribe(p.audioBase64, AbortSignal.timeout(10 * 60_000)),
       'server.connect': (p) => this.server.connect(p),
       'server.disconnect': () => this.server.disconnect(),
       'server.setSpace': (p) => this.server.setSpace(p.spaceId),

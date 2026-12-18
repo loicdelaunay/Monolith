@@ -71,6 +71,44 @@ for line in sys.stdin:
     print(json.dumps(result), flush=True)
 `;
 
+/**
+ * Whisper (faster-whisper, CTranslate2 int8 sur le CPU) : audio PCM float32 mono 16 kHz en base64,
+ * langue imposée ou détectée ; renvoie le texte reconnu.
+ */
+export const WHISPER_BRIDGE = `
+import base64, json, os, pathlib, sys
+sys.stdin.reconfigure(encoding='utf-8')
+sys.stdout.reconfigure(encoding='utf-8')
+folder = pathlib.Path(sys.argv[1])
+sys.path.insert(0, sys.argv[2])
+import numpy as np
+from faster_whisper import WhisperModel
+threads = max(1, min(8, (os.cpu_count() or 4) // 2))
+model = WhisperModel(str(folder), device='cpu', compute_type='int8', cpu_threads=threads)
+print(json.dumps({'ready': True}), flush=True)
+for line in sys.stdin:
+    row = {}
+    try:
+        row = json.loads(line)
+        audio = np.frombuffer(base64.b64decode(row['audio']), dtype='<f4').astype(np.float32)
+        language = row.get('language') or None
+        segments, info = model.transcribe(audio, language=language, beam_size=1, vad_filter=False, condition_on_previous_text=False, initial_prompt=row.get('prompt') or None)
+        text = ''.join(s.text for s in segments).strip()
+        result = {'text': text, 'language': info.language, 'duration': info.duration}
+    except Exception as error:
+        result = {'error': str(error)[:300]}
+    result['request_id'] = row.get('request_id')
+    print(json.dumps(result, ensure_ascii=False), flush=True)
+`;
+
+/** Vérifie que les dépendances de la reconnaissance vocale se chargent. */
+export const WHISPER_DEPENDENCIES_CHECK = `
+import sys
+sys.path.insert(0, sys.argv[1])
+import numpy, ctranslate2, av, faster_whisper
+print('ok')
+`;
+
 /** Vérifie que les dépendances se chargent (après installation). */
 export const DEPENDENCIES_CHECK = `
 import sys

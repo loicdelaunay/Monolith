@@ -64,6 +64,24 @@ export interface DecisionGpu {
   detail: string;
 }
 
+/** Reconnaissance vocale : moteur prêt ou non. */
+export interface VoiceStatus {
+  engine: 'local' | 'api';
+  ready: boolean;
+  label: string | null;
+  detail: string | null;
+}
+
+export interface VoiceTranscript {
+  text: string;
+  language: string | null;
+  engine: 'local' | 'api';
+  model: string;
+  /** Durée de l'enregistrement (s) et temps de transcription (ms). */
+  seconds: number;
+  ms: number;
+}
+
 export const ELEPHANT_MODEL = 'decision-models/baseten-elephant-9b-latest';
 export const BASETEN_DECISION_URL = 'https://inference.baseten.co/v1/systemone';
 export const ELEPHANT_LOCAL_URL = 'http://127.0.0.1:8765';

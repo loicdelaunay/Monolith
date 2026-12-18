@@ -81,7 +81,7 @@ async function harness(opts: { corrupt?: boolean; providerUrl?: string; hfBase?:
 describe('IA locale (LANCET Nano, MiniLM)', () => {
   it('installation vérifiée après accord, puis classification des commandes', async () => {
     const { h } = await harness();
-    expect((await h.call('localai.status')).components.map((c) => [c.id, c.installed])).toEqual([['lancet', false], ['minilm', false]]);
+    expect((await h.call('localai.status')).components.map((c) => [c.id, c.installed])).toEqual([['lancet', false], ['minilm', false], ['whisper-tiny', false], ['whisper-base', false], ['whisper-small', false]]);
     // Rien n'est téléchargé tant que l'installation n'est pas demandée.
     expect(await h.localAi.classify('ls', 'bash')).toMatchObject({ classification: 'review', reason: expect.stringContaining('non installé') });
     const stages: string[] = [];

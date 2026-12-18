@@ -9,7 +9,7 @@ export interface PinnedFile {
 }
 
 export interface ModelManifest {
-  id: 'lancet' | 'minilm';
+  id: 'lancet' | 'minilm' | 'whisper-tiny' | 'whisper-base' | 'whisper-small';
   version: string;
   /** Dépôt Hugging Face, révision figée et préfixe des fichiers dans le dépôt. */
   repo: string;
@@ -57,6 +57,53 @@ export const MINILM_MANIFEST: ModelManifest = {
   ],
 };
 
+/**
+ * Whisper (OpenAI, MIT) converti pour CTranslate2 par Systran : reconnaissance vocale sur le CPU (int8).
+ * Mêmes tokenizer et vocabulaire pour les trois tailles.
+ */
+const WHISPER_SHARED = [
+  { path: 'tokenizer.json', size: 2203239, sha256: 'fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab' },
+  { path: 'vocabulary.txt', size: 459861, sha256: '34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913' },
+];
+export const WHISPER_MANIFESTS: Record<'whisper-tiny' | 'whisper-base' | 'whisper-small', ModelManifest> = {
+  'whisper-tiny': {
+    id: 'whisper-tiny',
+    version: 'faster-whisper-tiny',
+    repo: 'Systran/faster-whisper-tiny',
+    revision: 'd90ca5fe260221311c53c58e660288d3deb8d356',
+    prefix: '',
+    files: [
+      { path: 'model.bin', size: 75538270, sha256: 'dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1' },
+      { path: 'config.json', size: 2249, sha256: 'a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8' },
+      ...WHISPER_SHARED,
+    ],
+  },
+  'whisper-base': {
+    id: 'whisper-base',
+    version: 'faster-whisper-base',
+    repo: 'Systran/faster-whisper-base',
+    revision: 'ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66',
+    prefix: '',
+    files: [
+      { path: 'model.bin', size: 145217532, sha256: 'd01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9' },
+      { path: 'config.json', size: 2309, sha256: '56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a' },
+      ...WHISPER_SHARED,
+    ],
+  },
+  'whisper-small': {
+    id: 'whisper-small',
+    version: 'faster-whisper-small',
+    repo: 'Systran/faster-whisper-small',
+    revision: '536b0662742c02347bc0e980a01041f333bce120',
+    prefix: '',
+    files: [
+      { path: 'model.bin', size: 483546902, sha256: '3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671' },
+      { path: 'config.json', size: 2370, sha256: 'b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828' },
+      ...WHISPER_SHARED,
+    ],
+  },
+};
+
 /** Python autonome (python-build-standalone) : version, publication et empreinte par plateforme. */
 export const PYTHON_RUNTIME = {
   version: '3.13.15',
@@ -72,3 +119,6 @@ export const PYTHON_RUNTIME = {
 
 /** Dépendances CPU (roues binaires uniquement), communes aux deux modèles. */
 export const PYTHON_DEPENDENCIES = ['numpy==2.2.6', 'tokenizers==0.22.2', 'onnxruntime==1.23.2'];
+
+/** Dépendances de la reconnaissance vocale (environnement séparé : les autres composants ne sont pas réinstallés). */
+export const WHISPER_DEPENDENCIES = [...PYTHON_DEPENDENCIES, 'faster-whisper==1.2.1', 'ctranslate2==4.9.4', 'av==19.1.0'];

@@ -7,8 +7,13 @@ import { pipeline } from 'node:stream/promises';
 import { HarnessError, type CommandClassification, type LocalAiComponent, type LocalAiProgress, type LocalAiStatus } from '@monolith/contracts';
 import type { EventBus } from '../events.ts';
 import type { Logger } from '../log/logger.ts';
-import { DEPENDENCIES_CHECK, EMBEDDINGS_BRIDGE, LANCET_BRIDGE } from './ai-bridges.ts';
-import { LANCET_MANIFEST, MINILM_MANIFEST, PYTHON_DEPENDENCIES, PYTHON_RUNTIME, type ModelManifest } from './ai-manifests.ts';
+import { DEPENDENCIES_CHECK, EMBEDDINGS_BRIDGE, LANCET_BRIDGE, WHISPER_BRIDGE, WHISPER_DEPENDENCIES_CHECK } from './ai-bridges.ts';
+import { LANCET_MANIFEST, MINILM_MANIFEST, PYTHON_DEPENDENCIES, PYTHON_RUNTIME, WHISPER_DEPENDENCIES, WHISPER_MANIFESTS, type ModelManifest } from './ai-manifests.ts';
+
+const COMPONENTS: LocalAiComponent[] = ['lancet', 'minilm', 'whisper-tiny', 'whisper-base', 'whisper-small'];
+const isWhisper = (id: LocalAiComponent) => id.startsWith('whisper-');
+/** Dépendances Python d'un composant (la reconnaissance vocale a son propre environnement). */
+const depsOf = (id: LocalAiComponent) => (isWhisper(id) ? WHISPER_DEPENDENCIES : PYTHON_DEPENDENCIES);
 
 export interface LocalAiOptions {
   dir: string;
@@ -146,7 +151,13 @@ export class LocalAiService {
     this.hf = (o.hfBase ?? 'https://huggingface.co').replace(/\/+$/, '');
     this.github = (o.githubBase ?? 'https://github.com').replace(/\/+$/, '');
     this.pypi = o.pypiIndex ?? 'https://pypi.org/simple';
-    this.manifests = { lancet: o.manifests?.lancet ?? LANCET_MANIFEST, minilm: o.manifests?.minilm ?? MINILM_MANIFEST };
+    this.manifests = {
+      lancet: o.manifests?.lancet ?? LANCET_MANIFEST,
+      minilm: o.manifests?.minilm ?? MINILM_MANIFEST,
+      'whisper-tiny': o.manifests?.['whisper-tiny'] ?? WHISPER_MANIFESTS['whisper-tiny'],
+      'whisper-base': o.manifests?.['whisper-base'] ?? WHISPER_MANIFESTS['whisper-base'],
+      'whisper-small': o.manifests?.['whisper-small'] ?? WHISPER_MANIFESTS['whisper-small'],
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -163,8 +174,9 @@ export class LocalAiService {
     if (this.o.python) return this.o.python;
     return join(this.runtimeDir, 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3');
   }
-  private get siteDir(): string {
-    return join(this.o.dir, `site-${createHash('sha256').update(PYTHON_DEPENDENCIES.join(' ')).digest('hex').slice(0, 10)}`);
+  /** Environnement des dépendances d'un composant (identifié par leur liste). */
+  private siteDir(id: LocalAiComponent = 'lancet'): string {
+    return join(this.o.dir, `site-${createHash('sha256').update(depsOf(id).join(' ')).digest('hex').slice(0, 10)}`);
   }
   private componentDir(id: LocalAiComponent): string {
     return join(this.o.dir, `${id}-${this.manifests[id].revision.slice(0, 10)}`);
@@ -172,12 +184,12 @@ export class LocalAiService {
   private runtimeReady(): boolean {
     return this.o.python ? true : existsSync(join(this.runtimeDir, '.complete')) && existsSync(this.python);
   }
-  private depsReady(): boolean {
-    return existsSync(join(this.siteDir, '.ready'));
+  private depsReady(id: LocalAiComponent = 'lancet'): boolean {
+    return existsSync(join(this.siteDir(id), '.ready'));
   }
   installed(id: LocalAiComponent): boolean {
     const ready = join(this.componentDir(id), '.ready');
-    return this.runtimeReady() && this.depsReady() && existsSync(ready) && readFileSync(ready, 'utf8') === this.manifests[id].revision;
+    return this.runtimeReady() && this.depsReady(id) && existsSync(ready) && readFileSync(ready, 'utf8') === this.manifests[id].revision;
   }
 
   private fileUrl(m: ModelManifest, path: string): string {
@@ -199,7 +211,7 @@ export class LocalAiService {
   status(): LocalAiStatus {
     const supported = !!this.target || !!this.o.python;
     return {
-      components: (['lancet', 'minilm'] as const).map((id) => {
+      components: COMPONENTS.map((id) => {
         const m = this.manifests[id];
         return { id, installed: this.installed(id), version: m.version, bytes: m.files.reduce((n, f) => n + f.size, 0), files: m.files.map((f) => ({ path: f.path, url: this.fileUrl(m, f.path), bytes: f.size })), custom: this.customModel(id)?.name ?? null };
       }),
@@ -277,7 +289,7 @@ export class LocalAiService {
   private async run(id: LocalAiComponent, signal: AbortSignal): Promise<void> {
     mkdirSync(this.o.dir, { recursive: true });
     if (!this.runtimeReady()) await this.installRuntime(signal);
-    if (!this.depsReady()) await this.installDependencies(signal);
+    if (!this.depsReady(id)) await this.installDependencies(signal, id);
     const manifest = this.manifests[id];
     const final = this.componentDir(id);
     if (!this.installed(id) || this.customModel(id)) {
@@ -305,7 +317,7 @@ export class LocalAiService {
   private async runLocal(id: LocalAiComponent, model: string, tokenizer: string, signal: AbortSignal): Promise<void> {
     mkdirSync(this.o.dir, { recursive: true });
     if (!this.runtimeReady()) await this.installRuntime(signal);
-    if (!this.depsReady()) await this.installDependencies(signal);
+    if (!this.depsReady(id)) await this.installDependencies(signal, id);
     const manifest = this.manifests[id];
     const modelFile = manifest.files.find((f) => f.path.endsWith('.onnx'))!;
     const tokenizerFile = manifest.files.find((f) => f.path === 'tokenizer.json')!;
@@ -330,7 +342,7 @@ export class LocalAiService {
   private async tryEmbeddings(folder: string, signal: AbortSignal): Promise<void> {
     const bridge = join(this.o.dir, 'minilm_bridge.py');
     writeFileSync(bridge, EMBEDDINGS_BRIDGE);
-    const w = new PyWorker(this.python, ['-I', '-B', '-u', bridge, folder, this.siteDir], this.env());
+    const w = new PyWorker(this.python, ['-I', '-B', '-u', bridge, folder, this.siteDir('minilm')], this.env());
     try {
       await w.start(120_000);
       const r = await w.request({ texts: ['Monolith Harness'] }, 120_000, signal);
@@ -380,17 +392,19 @@ export class LocalAiService {
     }
   }
 
-  private async installDependencies(signal: AbortSignal): Promise<void> {
-    this.progress({ stage: 'dependencies', message: PYTHON_DEPENDENCIES.join(', ') });
-    const staging = `${this.siteDir}.install-${randomUUID().slice(0, 8)}`;
+  private async installDependencies(signal: AbortSignal, id: LocalAiComponent = 'lancet'): Promise<void> {
+    const deps = depsOf(id);
+    const site = this.siteDir(id);
+    this.progress({ stage: 'dependencies', message: deps.join(', ') });
+    const staging = `${site}.install-${randomUUID().slice(0, 8)}`;
     try {
-      await this.exec(this.python, ['-I', '-m', 'pip', 'install', '--isolated', '--only-binary=:all:', '--disable-pip-version-check', '--no-warn-script-location', '--target', staging, '--index-url', this.pypi, ...PYTHON_DEPENDENCIES], 20 * 60_000, signal);
-      const check = join(this.o.dir, 'check_dependencies.py');
-      writeFileSync(check, DEPENDENCIES_CHECK);
+      await this.exec(this.python, ['-I', '-m', 'pip', 'install', '--isolated', '--only-binary=:all:', '--disable-pip-version-check', '--no-warn-script-location', '--target', staging, '--index-url', this.pypi, ...deps], 20 * 60_000, signal);
+      const check = join(this.o.dir, isWhisper(id) ? 'check_whisper.py' : 'check_dependencies.py');
+      writeFileSync(check, isWhisper(id) ? WHISPER_DEPENDENCIES_CHECK : DEPENDENCIES_CHECK);
       await this.exec(this.python, ['-I', '-B', check, staging], 120_000, signal);
-      writeFileSync(join(staging, '.ready'), PYTHON_DEPENDENCIES.join(' '));
-      rmSync(this.siteDir, { recursive: true, force: true });
-      renameSync(staging, this.siteDir);
+      writeFileSync(join(staging, '.ready'), deps.join(' '));
+      rmSync(site, { recursive: true, force: true });
+      renameSync(staging, site);
     } finally {
       rmSync(staging, { recursive: true, force: true });
     }
@@ -483,8 +497,8 @@ export class LocalAiService {
     const existing = this.workers.get(id);
     if (existing?.alive) return this.touch(id, existing);
     const bridge = join(this.o.dir, `${id}_bridge.py`);
-    writeFileSync(bridge, id === 'lancet' ? LANCET_BRIDGE : EMBEDDINGS_BRIDGE);
-    const w = new PyWorker(this.python, ['-I', '-B', '-u', bridge, this.componentDir(id), this.siteDir], this.env());
+    writeFileSync(bridge, id === 'lancet' ? LANCET_BRIDGE : isWhisper(id) ? WHISPER_BRIDGE : EMBEDDINGS_BRIDGE);
+    const w = new PyWorker(this.python, ['-I', '-B', '-u', bridge, this.componentDir(id), this.siteDir(id)], this.env());
     await w.start(120_000);
     this.workers.set(id, w);
     return this.touch(id, w);
@@ -534,6 +548,20 @@ export class LocalAiService {
       out.push(...vectors);
     }
     return out;
+  }
+
+  /**
+   * Reconnaissance vocale : audio PCM float32 mono 16 kHz (base64), langue imposée ou détectée.
+   * Le premier appel charge le modèle (quelques secondes) ; le processus reste prêt 10 minutes.
+   */
+  async transcribe(size: 'tiny' | 'base' | 'small', audioBase64: string, language: string | null, signal?: AbortSignal): Promise<{ text: string; language: string | null }> {
+    const id = `whisper-${size}` as const;
+    if (!this.installed(id)) throw new HarnessError('unavailable', `Whisper ${size} non installé (Réglages › Fonctions IA › Reconnaissance vocale).`);
+    if (audioBase64.length > 60 * 1024 * 1024) throw new HarnessError('invalid_argument', 'Enregistrement trop long (environ 15 minutes au plus).');
+    const w = await this.worker(id);
+    const r = await w.request({ audio: audioBase64, language }, 10 * 60_000, signal);
+    if (typeof r.error === 'string') throw new HarnessError('provider_stream', `Reconnaissance vocale : ${r.error}`);
+    return { text: typeof r.text === 'string' ? r.text : '', language: typeof r.language === 'string' ? r.language : null };
   }
 
   dispose(): void {

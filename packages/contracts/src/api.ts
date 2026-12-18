@@ -1,4 +1,4 @@
-import type { DecisionGpu, DecisionQuestion, DecisionResult, DecisionState, DecisionStatus } from './decision.ts';
+import type { DecisionGpu, DecisionQuestion, DecisionResult, DecisionState, DecisionStatus, VoiceStatus, VoiceTranscript } from './decision.ts';
 import type {
   CatalogModel,
   ConnectionTestResult,
@@ -430,6 +430,10 @@ export interface HarnessApi {
   /** Script du serveur Elephant local (à lancer sur une machine Linux ou WSL avec GPU NVIDIA). */
   'decision.serverScript': { params: void; result: { fileName: string; content: string } };
   'decision.decide': { params: { state: DecisionState; questions: Record<string, DecisionQuestion> }; result: DecisionResult };
+
+  /** Reconnaissance vocale (bouton micro) : état du moteur réglé, transcription d'un enregistrement PCM float32 mono 16 kHz. */
+  'voice.status': { params: void; result: VoiceStatus };
+  'voice.transcribe': { params: { audioBase64: string }; result: VoiceTranscript };
   'server.connect': { params: { url: string; email: string; password: string }; result: ServerStatus };
   'server.disconnect': { params: void; result: ServerStatus };
   'server.setSpace': { params: { spaceId: number }; result: ServerStatus };
