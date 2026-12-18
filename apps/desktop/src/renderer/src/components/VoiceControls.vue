@@ -184,6 +184,8 @@ async function toggleConversation() {
   if (state.value !== 'idle') return;
   if (!(await ensureReady())) return;
   conversationMode.value = true;
+  // Lecture des réponses par Pocket TTS : le modèle se charge pendant qu'on parle.
+  if (voice.value?.readAloud) void api.call('speech.prepare').catch(() => undefined);
   await record();
 }
 
@@ -217,7 +219,14 @@ watch(
     const text = last ? speakableText(last.parts.filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n')) : '';
     if (text && voice.value?.readAloud) {
       state.value = 'speaking';
-      await speak(text, { voiceName: voice.value.voiceName, rate: voice.value.rate, lang: voice.value.language === 'auto' ? (language ?? undefined) : voice.value.language });
+      await speak(text, {
+        id: 'voice-conversation',
+        engine: store.settings?.speech.engine ?? 'system',
+        voiceName: voice.value.voiceName,
+        rate: voice.value.rate,
+        lang: voice.value.language === 'auto' ? (language ?? undefined) : voice.value.language,
+        onError: (message) => toast.add({ severity: 'warn', summary: t('aiFeatures.speech.failed'), detail: message, life: 6000 }),
+      });
     }
     if (conversationMode.value) await record();
   },

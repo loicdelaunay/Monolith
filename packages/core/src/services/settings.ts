@@ -1,5 +1,5 @@
 import { checkProxy } from '../tools/web-http.ts';
-import { DEFAULT_SETTINGS, HarnessError, PERMISSION_POLICIES, type PermissionPolicy, SETTINGS_BOUNDS, type Settings, type SettingsPatch, type SettingsSection, sanitizeCustomThemes, sanitizeShortcuts, type SubagentPreset } from '@monolith/contracts';
+import { DEFAULT_SETTINGS, HarnessError, PERMISSION_POLICIES, POCKET_TTS_VOICES, type PermissionPolicy, SETTINGS_BOUNDS, type Settings, type SettingsPatch, type SettingsSection, sanitizeCustomThemes, sanitizeShortcuts, type SubagentPreset } from '@monolith/contracts';
 import type { Database } from '../storage/database.ts';
 import type { EventBus } from '../events.ts';
 
@@ -127,7 +127,10 @@ export class SettingsService {
       if (section === 'voice' && key === 'language' && !(typeof value === 'string' && /^(auto|[a-z]{2,3})$/.test(value))) continue;
       if (section === 'voice' && (key === 'apiModel' || key === 'voiceName') && typeof value === 'string') v = value.replace(/[\r\n]/g, '').trim().slice(0, 120);
       if (section === 'decision' && key === 'source' && !['conversation', 'provider', 'baseten', 'local'].includes(String(value))) continue;
-      if (section === 'decision' && (key === 'localUrl' || key === 'basetenModel') && typeof value === 'string') v = value.replace(/[\r\n\s]/g, '').slice(0, 300);
+      if (section === 'decision' && (key === 'localUrl' || key === 'basetenModel' || key === 'localModel') && typeof value === 'string') v = value.replace(/[\r\n\s]/g, '').slice(0, 300);
+      if (section === 'speech' && key === 'engine' && !['system', 'local', 'api'].includes(String(value))) continue;
+      if (section === 'speech' && (key === 'localVoiceFr' || key === 'localVoiceEn') && !(POCKET_TTS_VOICES as readonly string[]).includes(String(value))) continue;
+      if (section === 'speech' && (key === 'apiModel' || key === 'apiVoice') && typeof value === 'string') v = value.replace(/[\r\n]/g, '').trim().slice(0, 120);
       if (section === 'rag' && key === 'embeddingSource' && !['none', 'local', 'provider'].includes(String(value))) continue;
       if (section === 'updates' && key === 'mode' && !['off', 'notify', 'auto'].includes(String(value))) continue;
       const bounds = (SETTINGS_BOUNDS as Record<string, readonly [number, number]>)[`${section}.${key}`];

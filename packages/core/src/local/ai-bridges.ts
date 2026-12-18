@@ -109,6 +109,83 @@ import numpy, ctranslate2, av, faster_whisper
 print('ok')
 `;
 
+/**
+ * Synthèse vocale Pocket TTS (Kyutai) : une requête par passage (texte, langue fr/en, voix), réponse
+ * en PCM 16 bits mono 24 kHz. Les modèles se chargent à la première demande de chaque langue ; les
+ * fichiers viennent du dossier du composant (aucun accès réseau).
+ */
+export const TTS_BRIDGE = `
+import base64, json, os, pathlib, re, sys
+sys.stdin.reconfigure(encoding='utf-8')
+sys.stdout.reconfigure(encoding='utf-8')
+folder = pathlib.Path(sys.argv[1])
+sys.path.insert(0, sys.argv[2])
+os.environ['HF_HUB_OFFLINE'] = '1'
+import importlib, types
+import numpy as np
+import torch
+import yaml
+# Démarrage plus rapide (environ 6 s de moins) : la compilation de PyTorch n'est jamais utilisée, et
+# scipy.signal ne sert qu'à rééchantillonner un enregistrement de voix (chargé seulement alors).
+torch.compiler.disable = lambda fn=None, *args, **kwargs: fn if fn is not None else (lambda f: f)
+def _resample_poly(*args, **kwargs):
+    sys.modules.pop('scipy.signal', None)
+    return importlib.import_module('scipy.signal').resample_poly(*args, **kwargs)
+_signal = types.ModuleType('scipy.signal')
+_signal.resample_poly = _resample_poly
+sys.modules['scipy.signal'] = _signal
+import pocket_tts
+from pocket_tts import TTSModel
+torch.set_num_threads(max(1, min(4, (os.cpu_count() or 4) // 2)))
+configs = pathlib.Path(pocket_tts.__file__).parent / 'config'
+models = {}
+states = {}
+def model(lang):
+    if lang not in models:
+        cfg = yaml.safe_load((configs / f'{lang}.yaml').read_text(encoding='utf-8'))
+        cfg['weights_path'] = str(folder / lang / 'model.safetensors')
+        cfg.pop('weights_path_without_voice_cloning', None)
+        cfg['flow_lm']['lookup_table']['tokenizer_path'] = str(folder / lang / 'tokenizer.json')
+        local = folder / f'{lang}.yaml'
+        local.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding='utf-8')
+        models[lang] = TTSModel.load_model(config=str(local))
+    return models[lang]
+def state(lang, name):
+    if (lang, name) not in states:
+        states[(lang, name)] = model(lang).get_state_for_audio_prompt(str(folder / lang / 'embeddings' / f'{name}.safetensors'))
+    return states[(lang, name)]
+print(json.dumps({'ready': True}), flush=True)
+for line in sys.stdin:
+    row = {}
+    try:
+        row = json.loads(line)
+        lang = 'french' if row.get('language') == 'fr' else 'english'
+        name = re.sub(r'[^a-z_]', '', str(row.get('voice') or ''))
+        if not (folder / lang / 'embeddings' / f'{name}.safetensors').is_file():
+            name = 'estelle' if lang == 'french' else 'alba'
+        m = model(lang)
+        text = str(row.get('text') or '').strip()
+        if text:
+            audio = m.generate_audio(state(lang, name), text)
+            pcm = (audio.numpy().clip(-1, 1) * 32767).astype('<i2')
+        else:
+            pcm = np.zeros(0, dtype='<i2')
+        result = {'audio': base64.b64encode(pcm.tobytes()).decode('ascii'), 'sample_rate': m.sample_rate}
+    except Exception as error:
+        result = {'error': str(error)[:300]}
+    result['request_id'] = row.get('request_id')
+    print(json.dumps(result), flush=True)
+`;
+
+/** Vérifie que les dépendances de la synthèse vocale se chargent. */
+export const TTS_DEPENDENCIES_CHECK = `
+import sys
+sys.path.insert(0, sys.argv[1])
+import numpy, torch, yaml, safetensors, tokenizers, pocket_tts
+from pocket_tts import TTSModel
+print('ok')
+`;
+
 /** Vérifie que les dépendances se chargent (après installation). */
 export const DEPENDENCIES_CHECK = `
 import sys

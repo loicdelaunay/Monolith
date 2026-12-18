@@ -83,7 +83,7 @@ export class DecisionService {
   private fingerprint(s: Settings): string {
     const d = s.decision;
     const source = effectiveDecisionSource(s);
-    const target = source === 'baseten' ? [d.basetenModel, this.deps.secrets.hint(KEY_ID)] : source === 'local' ? [d.localUrl] : source === 'provider' ? [this.providerTarget(s)] : [];
+    const target = source === 'baseten' ? [d.basetenModel, this.deps.secrets.hint(KEY_ID)] : source === 'local' ? [d.localUrl, d.localModel] : source === 'provider' ? [this.providerTarget(s)] : [];
     return createHash('sha256').update(JSON.stringify([source, ...target])).digest('hex').slice(0, 16);
   }
 
@@ -117,7 +117,7 @@ export class DecisionService {
       source === 'baseten'
         ? `${d.basetenModel.includes('elephant') ? 'Elephant 9B' : d.basetenModel} — API Baseten`
         : source === 'local'
-          ? `Elephant — serveur local (${d.localUrl})`
+          ? `${d.localModel || 'Elephant'} — serveur local (${d.localUrl})`
           : source === 'provider' && target
             ? `${this.deps.providerName(target.providerId) ?? '?'} / ${target.model}`
             : null;
@@ -198,9 +198,10 @@ export class DecisionService {
       if (!key) throw new HarnessError('invalid_argument', 'Clé API Baseten manquante (Réglages › Fonctions IA).');
       headers.authorization = `Bearer ${key}`;
     }
-    const model = source === 'baseten' ? s.basetenModel : 'elephant-1';
+    // Serveur local : Ollama (modèle choisi) ou serveur Elephant (nom fixe).
+    const model = source === 'baseten' ? s.basetenModel : s.localModel || 'elephant-1';
     const started = performance.now();
-    const usageId = this.deps.usage.start({ kind: 'decision', conversationId: null, projectId: null, providerId: null, providerName: source === 'baseten' ? 'Baseten' : 'Elephant local', model });
+    const usageId = this.deps.usage.start({ kind: 'decision', conversationId: null, projectId: null, providerId: null, providerName: source === 'baseten' ? 'Baseten' : s.localModel ? 'Serveur local' : 'Elephant local', model });
     try {
       const r = await this.deps.http.json<{ answers?: Record<string, Record<string, unknown>>; usage?: { input_tokens?: number; output_tokens?: number } }>(url, {
         method: 'POST',

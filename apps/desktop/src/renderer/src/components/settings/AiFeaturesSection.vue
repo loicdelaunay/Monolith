@@ -11,12 +11,12 @@ import RadioButton from 'primevue/radiobutton';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import { useToast } from 'primevue/usetoast';
-import { effectiveDecisionSource, effectiveValidator, type DecisionGpu, type DecisionSource, type DecisionStatus, type Id, type Settings, type VoiceStatus, type WhisperSize } from '@monolith/contracts';
+import { effectiveDecisionSource, effectiveValidator, POCKET_TTS_VOICES, type DecisionGpu, type DecisionSource, type DecisionStatus, type Id, type Settings, type SpeechStatus, type VoiceStatus, type WhisperSize } from '@monolith/contracts';
 import { api, errorMessage, host } from '../../api.ts';
 import { store } from '../../stores/app.ts';
 import TargetPicker from '../studio/TargetPicker.vue';
 import LocalAiInstall from '../LocalAiInstall.vue';
-import { speak, voices } from '../../lib/voice.ts';
+import { speak, speechState, stopSpeaking, voices } from '../../lib/voice.ts';
 
 /**
  * Réglages › Fonctions IA : une carte par fonction confiée à un modèle d'appoint (vision de secours,
@@ -90,6 +90,14 @@ async function saveKey(remove = false) {
 async function detectGpu() {
   gpu.value = await api.call('decision.gpu');
 }
+/** Ollama (v0.35 et suivantes) expose /v1/systemone au même format que Baseten. */
+const OLLAMA_URL = 'http://127.0.0.1:11434';
+/** Vérifiés avec Ollama 0.40 : tev1 sur le CPU ; nemotron (8,9 Go) trop lent sans carte graphique. d3.1-nano exige MLX (absent sous Windows). */
+const ollamaModels = ['tev1:0.8b', 'tev1:4b', 'nemotron-3.5-decision'];
+function useOllama(model?: string) {
+  d.value.decision.localUrl = OLLAMA_URL;
+  d.value.decision.localModel = model ?? (d.value.decision.localModel || ollamaModels[0]!);
+}
 async function exportScript() {
   const s = await api.call('decision.serverScript');
   const path = await host.saveTextFile(s.fileName, s.content, [{ name: 'Python', extensions: ['py'] }]);
@@ -111,8 +119,31 @@ const systemVoices = ref<{ label: string; value: string }[]>([]);
 async function refreshVoice() {
   voiceStatus.value = await api.call('voice.status').catch(() => null);
 }
-function trySpeech() {
-  void speak(t('aiFeatures.voice.sample'), { voiceName: d.value.voice.voiceName, rate: d.value.voice.rate, lang: d.value.voice.language === 'auto' ? undefined : d.value.voice.language });
+
+// ---------- Synthèse vocale ----------
+const speechStatus = ref<SpeechStatus | null>(null);
+const speechEngines = ['system', 'local', 'api'] as const;
+const pocketVoices = POCKET_TTS_VOICES.map((v) => ({ value: v, label: t(`aiFeatures.speech.voices.${v}`) }));
+async function refreshSpeech() {
+  speechStatus.value = await api.call('speech.status').catch(() => null);
+}
+/** Moteur modifié et pas encore enregistré : l'essai porterait sur l'ancien. */
+const speechDirty = computed(() => {
+  const saved = store.settings;
+  return !!saved && d.value.speech.engine !== 'system' && JSON.stringify(saved.speech) !== JSON.stringify(d.value.speech);
+});
+const trying = computed(() => speechState.id === 'settings-sample');
+function trySpeech(lang?: 'fr' | 'en') {
+  if (trying.value) return stopSpeaking();
+  const text = lang === 'en' ? t('aiFeatures.speech.sampleEn') : t('aiFeatures.speech.sample');
+  void speak(text, {
+    id: 'settings-sample',
+    engine: d.value.speech.engine,
+    voiceName: d.value.voice.voiceName,
+    rate: d.value.voice.rate,
+    lang: lang ?? (d.value.voice.language === 'auto' ? undefined : d.value.voice.language),
+    onError: (message) => toast.add({ severity: 'warn', summary: t('aiFeatures.speech.failed'), detail: message, life: 7000 }),
+  });
 }
 
 // ---------- Contrôle rapide ----------
@@ -120,12 +151,12 @@ const windows = computed(() => (store.renderer?.platform ?? navigator.platform).
 
 const offs: (() => void)[] = [];
 onMounted(async () => {
-  await Promise.all([refresh(), refreshVoice()]);
+  await Promise.all([refresh(), refreshVoice(), refreshSpeech()]);
   systemVoices.value = [{ label: t('aiFeatures.voice.voiceDefault'), value: '' }, ...(await voices()).map((v) => ({ label: `${v.name} (${v.lang})`, value: v.name }))];
   offs.push(
     api.on('decision.changed', (s) => (status.value = s)),
-    api.on('localai.changed', () => void refreshVoice()),
-    api.on('settings.changed', () => void Promise.all([refresh(), refreshVoice()])),
+    api.on('localai.changed', () => void Promise.all([refreshVoice(), refreshSpeech()])),
+    api.on('settings.changed', () => void Promise.all([refresh(), refreshVoice(), refreshSpeech()])),
   );
 });
 onBeforeUnmount(() => offs.forEach((f) => f()));
@@ -168,10 +199,23 @@ const pct = (v: number) => Math.round(v * 100);
         </div>
       </div>
       <div v-else-if="source === 'local'" class="sub">
-        <div class="mh-field">
-          <label for="dec-url">{{ t('aiFeatures.decision.localUrl') }}</label>
-          <InputText id="dec-url" v-model="d.decision.localUrl" spellcheck="false" class="wide" />
+        <h4>{{ t('aiFeatures.decision.ollamaTitle') }}</h4>
+        <p class="mh-hint">{{ t('aiFeatures.decision.ollamaHint') }}</p>
+        <div class="mh-row wrap">
+          <Button v-for="m in ollamaModels" :key="m" :label="t(`aiFeatures.decision.ollamaModels.${m.replace(/[.:-]/g, '_')}`)" size="small" :severity="d.decision.localUrl === OLLAMA_URL && d.decision.localModel === m ? undefined : 'secondary'" :outlined="!(d.decision.localUrl === OLLAMA_URL && d.decision.localModel === m)" @click="useOllama(m)" />
         </div>
+        <pre class="cmd">ollama pull {{ d.decision.localModel || ollamaModels[0] }}</pre>
+        <div class="mh-row wrap">
+          <div class="mh-field">
+            <label for="dec-url">{{ t('aiFeatures.decision.localUrl') }}</label>
+            <InputText id="dec-url" v-model="d.decision.localUrl" spellcheck="false" class="wide" />
+          </div>
+          <div class="mh-field">
+            <label for="dec-local-model">{{ t('aiFeatures.decision.localModel') }}</label>
+            <InputText id="dec-local-model" v-model="d.decision.localModel" spellcheck="false" :placeholder="t('aiFeatures.decision.localModelPlaceholder')" />
+          </div>
+        </div>
+        <h4>{{ t('aiFeatures.decision.elephantTitle') }}</h4>
         <div class="mh-row wrap">
           <Button :label="t('aiFeatures.decision.gpu')" icon="pi pi-microchip" size="small" severity="secondary" outlined @click="detectGpu" />
           <Button :label="t('aiFeatures.decision.exportScript')" icon="pi pi-download" size="small" severity="secondary" outlined @click="exportScript" />
@@ -215,7 +259,7 @@ python3 monolith-elephant-server.py --model ./elephant-1 --port 8765</pre>
       <div v-else class="sub mh-row wrap">
         <div class="mh-field">
           <label for="voice-prov">{{ t('aiFeatures.voice.provider') }}</label>
-          <Select input-id="voice-prov" v-model="d.voice.apiProviderId" :options="apiProviders" option-label="label" option-value="value" class="wide" />
+          <Select input-id="voice-prov" v-model="d.voice.apiProviderId" :options="apiProviders" option-label="label" option-value="value" class="wide" :aria-label="t('aiFeatures.voice.provider')" />
         </div>
         <div class="mh-field">
           <label for="voice-model">{{ t('aiFeatures.voice.apiModel') }}</label>
@@ -236,17 +280,73 @@ python3 monolith-elephant-server.py --model ./elephant-1 --port 8765</pre>
         <label for="voice-read">{{ t('aiFeatures.voice.readAloud') }}</label>
         <ToggleSwitch input-id="voice-read" v-model="d.voice.readAloud" />
       </div>
-      <div v-if="d.voice.readAloud" class="mh-row wrap">
+      <p v-if="d.voice.readAloud" class="mh-hint">{{ t('aiFeatures.voice.readAloudHint') }}</p>
+    </section>
+
+    <!-- Synthèse vocale -->
+    <section class="card" aria-labelledby="ai-speech">
+      <header>
+        <i class="pi pi-volume-up" />
+        <h3 id="ai-speech">{{ t('aiFeatures.speech.title') }}</h3>
+        <Tag v-if="speechStatus" :severity="speechStatus.ready ? 'success' : 'secondary'" :value="speechStatus.ready ? t('aiFeatures.voice.ready') : t('aiFeatures.voice.notReady')" />
+      </header>
+      <p class="mh-hint">{{ t('aiFeatures.speech.hint') }}</p>
+      <div class="radios" role="radiogroup" :aria-label="t('aiFeatures.speech.title')">
+        <div v-for="e in speechEngines" :key="e" class="radio">
+          <RadioButton v-model="d.speech.engine" :input-id="`speech-${e}`" :value="e" />
+          <label :for="`speech-${e}`">{{ t(`aiFeatures.speech.engines.${e}`) }}</label>
+        </div>
+      </div>
+      <div v-if="d.speech.engine === 'system'" class="sub">
         <div class="mh-field">
           <label for="voice-name">{{ t('aiFeatures.voice.voiceName') }}</label>
           <Select input-id="voice-name" v-model="d.voice.voiceName" :options="systemVoices" option-label="label" option-value="value" filter class="wide" :aria-label="t('aiFeatures.voice.voiceName')" />
         </div>
+        <p class="mh-hint">{{ t('aiFeatures.speech.systemHint') }}</p>
+      </div>
+      <div v-else-if="d.speech.engine === 'local'" class="sub">
+        <p class="mh-hint">{{ t('aiFeatures.speech.localHint') }}</p>
+        <div class="mh-row wrap">
+          <div class="mh-field">
+            <label for="speech-fr">{{ t('aiFeatures.speech.voiceFr') }}</label>
+            <Select input-id="speech-fr" v-model="d.speech.localVoiceFr" :options="pocketVoices" option-label="label" option-value="value" class="wide" />
+          </div>
+          <div class="mh-field">
+            <label for="speech-en">{{ t('aiFeatures.speech.voiceEn') }}</label>
+            <Select input-id="speech-en" v-model="d.speech.localVoiceEn" :options="pocketVoices" option-label="label" option-value="value" class="wide" />
+          </div>
+        </div>
+        <LocalAiInstall component="pocket-tts" />
+        <p class="mh-hint">{{ t('aiFeatures.speech.localSize') }}</p>
+        <p class="mh-hint">{{ t('aiFeatures.speech.credits') }}</p>
+      </div>
+      <div v-else class="sub">
+        <div class="mh-row wrap">
+          <div class="mh-field">
+            <label for="speech-prov">{{ t('aiFeatures.voice.provider') }}</label>
+            <Select input-id="speech-prov" v-model="d.speech.apiProviderId" :options="apiProviders" option-label="label" option-value="value" class="wide" :aria-label="t('aiFeatures.voice.provider')" />
+          </div>
+          <div class="mh-field">
+            <label for="speech-model">{{ t('aiFeatures.speech.apiModel') }}</label>
+            <InputText id="speech-model" v-model="d.speech.apiModel" spellcheck="false" />
+          </div>
+          <div class="mh-field">
+            <label for="speech-voice">{{ t('aiFeatures.speech.apiVoice') }}</label>
+            <InputText id="speech-voice" v-model="d.speech.apiVoice" spellcheck="false" :placeholder="t('aiFeatures.speech.apiVoicePlaceholder')" />
+          </div>
+        </div>
+        <p class="mh-hint">{{ t('aiFeatures.speech.apiHint') }}</p>
+      </div>
+      <div class="mh-row wrap">
         <div class="mh-field grow">
           <label id="voice-rate">{{ t('aiFeatures.voice.rate', { value: d.voice.rate.toFixed(1) }) }}</label>
           <Slider v-model="d.voice.rate" :min="0.5" :max="2" :step="0.1" aria-labelledby="voice-rate" />
         </div>
-        <Button :label="t('aiFeatures.voice.try')" icon="pi pi-volume-up" size="small" severity="secondary" outlined @click="trySpeech" />
+        <Button :label="trying ? t('aiFeatures.speech.stop') : t('aiFeatures.speech.tryFr')" :icon="trying ? 'pi pi-stop' : 'pi pi-volume-up'" :loading="trying && speechState.loading" size="small" severity="secondary" outlined :disabled="speechDirty || (d.speech.engine !== 'system' && !speechStatus?.ready)" @click="trySpeech()" />
+        <Button v-if="!trying" :label="t('aiFeatures.speech.tryEn')" icon="pi pi-volume-up" size="small" severity="secondary" text :disabled="speechDirty || (d.speech.engine !== 'system' && !speechStatus?.ready)" @click="trySpeech('en')" />
+        <span v-if="speechDirty" class="mh-hint">{{ t('aiFeatures.saveFirst') }}</span>
       </div>
+      <p class="used"><strong>{{ t('aiFeatures.usedBy') }} :</strong> {{ t('aiFeatures.speech.usedBy') }}</p>
     </section>
 
     <!-- Contrôle rapide -->

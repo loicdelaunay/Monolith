@@ -1,4 +1,4 @@
-import type { DecisionGpu, DecisionQuestion, DecisionResult, DecisionState, DecisionStatus, VoiceStatus, VoiceTranscript } from './decision.ts';
+import type { DecisionGpu, DecisionQuestion, DecisionResult, DecisionState, DecisionStatus, SpeechAudio, SpeechStatus, VoiceStatus, VoiceTranscript } from './decision.ts';
 import type { QuickControlStatus } from './quick.ts';
 import type {
   CatalogModel,
@@ -436,6 +436,11 @@ export interface HarnessApi {
   'voice.status': { params: void; result: VoiceStatus };
   /** Précharge le modèle de reconnaissance local (appui sur le micro). */
   'voice.prepare': { params: void; result: void };
+  'speech.status': { params: void; result: SpeechStatus };
+  /** Pocket TTS : démarre le processus à l'avance (conversation vocale). */
+  'speech.prepare': { params: void; result: void };
+  /** Synthèse vocale d'un passage (une ou quelques phrases) ; langue : fr ou en (Pocket TTS). Le moteur « system » est joué par l'interface. */
+  'speech.synthesize': { params: { text: string; language?: string }; result: SpeechAudio };
   /** Contrôle rapide (Windows) : état, démarrage d'une demande, consigne en cours de route, arrêt, réponse à la pause avant une action risquée. */
   'quick.status': { params: void; result: QuickControlStatus };
   'quick.start': { params: { instruction: string }; result: QuickControlStatus };

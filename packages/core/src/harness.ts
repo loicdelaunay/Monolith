@@ -67,6 +67,7 @@ import { discoverSkills, PYTHON_TOOLS, ragTools, skillTools } from './tools/know
 import { HttpClient } from './providers/http.ts';
 import { DecisionService } from './services/decision.ts';
 import { VoiceService } from './services/voice.ts';
+import { SpeechService } from './services/speech.ts';
 import { QuickControlService } from './quick/quick-control.ts';
 import { ELEPHANT_SERVER_FILE, ELEPHANT_SERVER_PY } from './local/elephant-server.ts';
 import { trustSystemCertificates } from './net/certificates.ts';
@@ -159,6 +160,7 @@ export class Harness {
   readonly updates: UpdateService;
   readonly localAi: LocalAiService;
   readonly voice: VoiceService;
+  readonly speech: SpeechService;
   readonly quick: QuickControlService;
   readonly dashboard: DashboardService;
   readonly notifications: NotificationService;
@@ -294,6 +296,7 @@ export class Harness {
     this.memory = new MemoryService(this.db, this.events, () => this.settings.get().memory.maxItems);
     this.localAi = new LocalAiService({ dir: join(this.layout.root, 'local', 'ai'), events: this.events, logger: this.logger, ...(options.localAi ?? {}) });
     this.voice = new VoiceService({ settings: () => this.settings.get(), providers: this.providers, usage: this.usage, localAi: this.localAi });
+    this.speech = new SpeechService({ settings: () => this.settings.get(), providers: this.providers, usage: this.usage, localAi: this.localAi });
     this.quick = new QuickControlService({
       settings: () => this.settings.get(),
       decision: this.decision,
@@ -890,6 +893,9 @@ export class Harness {
       'decision.decide': (p) => this.decision.decide(p.state, p.questions, AbortSignal.timeout(90_000)),
       'voice.status': () => this.voice.status(),
       'voice.prepare': () => this.voice.prepare(),
+      'speech.status': () => this.speech.status(),
+      'speech.prepare': () => this.speech.prepare(),
+      'speech.synthesize': (p) => this.speech.synthesize(p.text, AbortSignal.timeout(5 * 60_000), p.language),
       'quick.status': () => this.quick.status(),
       'quick.start': (p) => this.quick.start(p.instruction),
       'quick.guide': (p) => this.quick.guide(p.text),

@@ -3,6 +3,8 @@
  * Whisper et par voice.transcribe), niveau sonore, détection de la parole (pauses pour la transcription
  * en direct, silence final pour la conversation vocale), et lecture à voix haute.
  */
+import { reactive } from 'vue';
+import { api } from '../api.ts';
 
 export interface Recorder {
   /** Niveau RMS courant (0 à 1), pour l'indicateur. */
@@ -162,10 +164,150 @@ export function voices(): Promise<SpeechSynthesisVoice[]> {
   });
 }
 
-/** Lit un texte avec une voix du système ; se résout à la fin de la lecture (ou à son arrêt). */
-export async function speak(text: string, opts: { voiceName?: string; rate?: number; lang?: string } = {}): Promise<void> {
-  if (typeof speechSynthesis === 'undefined' || !text.trim()) return;
-  speechSynthesis.cancel();
+/** Lecture en cours (bouton « Écouter » des réponses) : identifiant de la lecture et préparation du premier passage. */
+export const speechState = reactive({ id: null as string | null, loading: false });
+
+export interface SpeakOptions {
+  /** Moteur réglé (Réglages › Fonctions IA › Synthèse vocale). */
+  engine?: 'system' | 'local' | 'api';
+  voiceName?: string;
+  rate?: number;
+  lang?: string;
+  /** Identifiant de la lecture (message lu), exposé par `speechState`. */
+  id?: string;
+  /** Erreur du moteur : la lecture continue avec la voix du système. */
+  onError?: (message: string) => void;
+}
+
+let session = 0;
+let current: HTMLAudioElement | null = null;
+
+/**
+ * Lit un texte à voix haute ; se résout à la fin de la lecture (ou à son arrêt). Pocket TTS et les API
+ * lisent passage par passage : le suivant se prépare pendant que le précédent est joué.
+ */
+export async function speak(text: string, opts: SpeakOptions = {}): Promise<void> {
+  stopSpeaking();
+  const mine = ++session;
+  if (!text.trim()) return;
+  speechState.id = opts.id ?? null;
+  try {
+    if (opts.engine === 'local' || opts.engine === 'api') {
+      try {
+        await speakModel(text, opts, mine);
+        return;
+      } catch (e) {
+        if (mine !== session) return;
+        opts.onError?.(e instanceof Error ? e.message : String(e));
+      }
+    }
+    if (mine === session) await speakSystem(text, opts);
+  } finally {
+    if (mine === session) {
+      speechState.id = null;
+      speechState.loading = false;
+    }
+  }
+}
+
+/** Passages d'une à quelques phrases ; le premier est court pour que la lecture démarre vite. */
+export function speechChunks(text: string, first = 140, max = 280): string[] {
+  const sentences = (text.match(/[^.!?…\n]+(?:[.!?…]+["»)\]]*|\n|$)/g) ?? [text]).map((s) => s.trim()).filter(Boolean);
+  const out: string[] = [];
+  let cur = '';
+  for (const sentence of sentences) {
+    const limit = out.length === 0 ? first : max;
+    if (cur && cur.length + 1 + sentence.length > limit) {
+      out.push(cur);
+      cur = sentence;
+    } else cur = cur ? `${cur} ${sentence}` : sentence;
+  }
+  if (cur) out.push(cur);
+  // Phrase très longue : coupée aux virgules, puis aux espaces.
+  return out.flatMap((c) => {
+    if (c.length <= max * 1.5) return [c];
+    const parts: string[] = [];
+    let rest = c;
+    while (rest.length > max) {
+      const cut = Math.max(rest.lastIndexOf(', ', max), rest.lastIndexOf(' ', max));
+      const at = cut > max / 3 ? cut + 1 : max;
+      parts.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) parts.push(rest);
+    return parts;
+  });
+}
+
+async function synthesize(text: string, lang: string | undefined): Promise<Blob> {
+  const out = await api.call('speech.synthesize', { text, language: lang === 'fr' || lang === 'en' ? lang : undefined });
+  const bytes = Uint8Array.from(atob(out.audioBase64), (c) => c.charCodeAt(0));
+  if (out.format === 'mp3') return new Blob([bytes], { type: 'audio/mpeg' });
+  return new Blob([wavHeader(bytes.length, out.sampleRate ?? 24000), bytes], { type: 'audio/wav' });
+}
+
+function wavHeader(dataBytes: number, rate: number): ArrayBuffer {
+  const h = new DataView(new ArrayBuffer(44));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => h.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF');
+  h.setUint32(4, 36 + dataBytes, true);
+  text(8, 'WAVEfmt ');
+  h.setUint32(16, 16, true);
+  h.setUint16(20, 1, true);
+  h.setUint16(22, 1, true);
+  h.setUint32(24, rate, true);
+  h.setUint32(28, rate * 2, true);
+  h.setUint16(32, 2, true);
+  h.setUint16(34, 16, true);
+  text(36, 'data');
+  h.setUint32(40, dataBytes, true);
+  return h.buffer;
+}
+
+async function speakModel(text: string, opts: SpeakOptions, mine: number): Promise<void> {
+  const chunks = speechChunks(text);
+  speechState.loading = true;
+  let next = synthesize(chunks[0]!, opts.lang);
+  for (let i = 0; i < chunks.length; i++) {
+    const blob = await next;
+    if (mine !== session) return;
+    speechState.loading = false;
+    // Passage suivant préparé pendant la lecture de celui-ci.
+    if (i + 1 < chunks.length) {
+      next = synthesize(chunks[i + 1]!, opts.lang);
+      next.catch(() => undefined);
+    }
+    await play(blob, opts.rate ?? 1, mine);
+    if (mine !== session) return;
+  }
+}
+
+function play(blob: Blob, rate: number, mine: number): Promise<void> {
+  if (mine !== session) return Promise.resolve();
+  const url = URL.createObjectURL(blob);
+  const el = new Audio(url);
+  // Vitesse sans changer la hauteur de la voix.
+  el.preservesPitch = true;
+  el.playbackRate = rate;
+  current = el;
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      URL.revokeObjectURL(url);
+      if (current === el) current = null;
+      resolve();
+    };
+    el.onended = done;
+    el.onerror = done;
+    el.onpause = () => {
+      if (!el.ended) done();
+    };
+    el.play().catch(done);
+  });
+}
+
+/** Voix du système (synthèse du navigateur). */
+async function speakSystem(text: string, opts: SpeakOptions): Promise<void> {
+  if (typeof speechSynthesis === 'undefined') return;
   const list = await voices();
   const u = new SpeechSynthesisUtterance(text.slice(0, 8000));
   const voice = (opts.voiceName && list.find((v) => v.name === opts.voiceName)) || (opts.lang ? list.find((v) => v.lang.toLowerCase().startsWith(opts.lang!.toLowerCase())) : undefined);
@@ -180,5 +322,10 @@ export async function speak(text: string, opts: { voiceName?: string; rate?: num
 }
 
 export function stopSpeaking(): void {
+  session++;
+  speechState.id = null;
+  speechState.loading = false;
+  current?.pause();
+  current = null;
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
 }

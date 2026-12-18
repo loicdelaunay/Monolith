@@ -72,6 +72,27 @@ export interface VoiceStatus {
   detail: string | null;
 }
 
+/** Synthèse vocale : moteur prêt ou non. */
+export interface SpeechStatus {
+  engine: 'system' | 'local' | 'api';
+  ready: boolean;
+  label: string | null;
+  detail: string | null;
+}
+
+/** Audio synthétisé : PCM 16 bits mono (Pocket TTS) ou fichier encodé (API). */
+export interface SpeechAudio {
+  audioBase64: string;
+  format: 'pcm16' | 'mp3';
+  /** Fréquence d'échantillonnage (PCM seulement). */
+  sampleRate: number | null;
+  engine: 'local' | 'api';
+  ms: number;
+}
+
+/** Voix de Pocket TTS installées (licences CC0 ou CC BY 4.0 ; les voix à usage non commercial sont écartées). */
+export const POCKET_TTS_VOICES = ['estelle', 'alba', 'fantine', 'marius', 'javert', 'charles'] as const;
+
 export interface VoiceTranscript {
   text: string;
   language: string | null;

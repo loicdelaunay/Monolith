@@ -3,7 +3,7 @@
  * MiniLM multilingue pour les embeddings du RAG. Téléchargées seulement après accord de l'utilisateur,
  * exécutées sur le CPU par un environnement Python dédié.
  */
-export type LocalAiComponent = 'lancet' | 'minilm' | 'whisper-tiny' | 'whisper-base' | 'whisper-small';
+export type LocalAiComponent = 'lancet' | 'minilm' | 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'pocket-tts';
 
 export interface LocalAiComponentStatus {
   id: LocalAiComponent;

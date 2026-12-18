@@ -7,13 +7,17 @@ import { pipeline } from 'node:stream/promises';
 import { HarnessError, type CommandClassification, type LocalAiComponent, type LocalAiProgress, type LocalAiStatus } from '@monolith/contracts';
 import type { EventBus } from '../events.ts';
 import type { Logger } from '../log/logger.ts';
-import { DEPENDENCIES_CHECK, EMBEDDINGS_BRIDGE, LANCET_BRIDGE, WHISPER_BRIDGE, WHISPER_DEPENDENCIES_CHECK } from './ai-bridges.ts';
-import { LANCET_MANIFEST, MINILM_MANIFEST, PYTHON_DEPENDENCIES, PYTHON_RUNTIME, WHISPER_DEPENDENCIES, WHISPER_MANIFESTS, type ModelManifest } from './ai-manifests.ts';
+import { DEPENDENCIES_CHECK, EMBEDDINGS_BRIDGE, LANCET_BRIDGE, TTS_BRIDGE, TTS_DEPENDENCIES_CHECK, WHISPER_BRIDGE, WHISPER_DEPENDENCIES_CHECK } from './ai-bridges.ts';
+import { LANCET_MANIFEST, MINILM_MANIFEST, POCKET_TTS_MANIFEST, PYTHON_DEPENDENCIES, PYTHON_RUNTIME, PYTORCH_CPU_INDEX, WHISPER_DEPENDENCIES, WHISPER_MANIFESTS, speechDependencies, type ModelManifest } from './ai-manifests.ts';
 
-const COMPONENTS: LocalAiComponent[] = ['lancet', 'minilm', 'whisper-tiny', 'whisper-base', 'whisper-small'];
+const COMPONENTS: LocalAiComponent[] = ['lancet', 'minilm', 'whisper-tiny', 'whisper-base', 'whisper-small', 'pocket-tts'];
 const isWhisper = (id: LocalAiComponent) => id.startsWith('whisper-');
-/** Dépendances Python d'un composant (la reconnaissance vocale a son propre environnement). */
-const depsOf = (id: LocalAiComponent) => (isWhisper(id) ? WHISPER_DEPENDENCIES : PYTHON_DEPENDENCIES);
+/** Dépendances Python d'un composant (la reconnaissance et la synthèse vocales ont chacune leur environnement). */
+const depsOf = (id: LocalAiComponent) => (id === 'pocket-tts' ? speechDependencies() : isWhisper(id) ? WHISPER_DEPENDENCIES : PYTHON_DEPENDENCIES);
+/** Script de vérification des dépendances (nom de fichier, contenu). */
+const depsCheckOf = (id: LocalAiComponent): [string, string] =>
+  id === 'pocket-tts' ? ['check_speech.py', TTS_DEPENDENCIES_CHECK] : isWhisper(id) ? ['check_whisper.py', WHISPER_DEPENDENCIES_CHECK] : ['check_dependencies.py', DEPENDENCIES_CHECK];
+const bridgeOf = (id: LocalAiComponent) => (id === 'lancet' ? LANCET_BRIDGE : id === 'pocket-tts' ? TTS_BRIDGE : isWhisper(id) ? WHISPER_BRIDGE : EMBEDDINGS_BRIDGE);
 
 export interface LocalAiOptions {
   dir: string;
@@ -22,6 +26,8 @@ export interface LocalAiOptions {
   hfBase?: string;
   githubBase?: string;
   pypiIndex?: string;
+  /** Index PyTorch (roues CPU pour Linux) ; tests : serveur local. */
+  pytorchIndex?: string;
   /** Exécutable Python imposé (tests) : le runtime n'est pas téléchargé. */
   python?: string;
   manifests?: Partial<Record<LocalAiComponent, ModelManifest>>;
@@ -158,6 +164,7 @@ export class LocalAiService {
       'whisper-tiny': o.manifests?.['whisper-tiny'] ?? WHISPER_MANIFESTS['whisper-tiny'],
       'whisper-base': o.manifests?.['whisper-base'] ?? WHISPER_MANIFESTS['whisper-base'],
       'whisper-small': o.manifests?.['whisper-small'] ?? WHISPER_MANIFESTS['whisper-small'],
+      'pocket-tts': o.manifests?.['pocket-tts'] ?? POCKET_TTS_MANIFEST,
     };
   }
 
@@ -399,9 +406,12 @@ export class LocalAiService {
     this.progress({ stage: 'dependencies', message: deps.join(', ') });
     const staging = `${site}.install-${randomUUID().slice(0, 8)}`;
     try {
-      await this.exec(this.python, ['-I', '-m', 'pip', 'install', '--isolated', '--only-binary=:all:', '--disable-pip-version-check', '--no-warn-script-location', '--target', staging, '--index-url', this.pypi, ...deps], 20 * 60_000, signal);
-      const check = join(this.o.dir, isWhisper(id) ? 'check_whisper.py' : 'check_dependencies.py');
-      writeFileSync(check, isWhisper(id) ? WHISPER_DEPENDENCIES_CHECK : DEPENDENCIES_CHECK);
+      // PyTorch CPU pour Linux : index PyTorch en plus de PyPI (versions épinglées « +cpu »).
+      const extra = id === 'pocket-tts' && process.platform === 'linux' ? ['--extra-index-url', this.o.pytorchIndex ?? PYTORCH_CPU_INDEX] : [];
+      await this.exec(this.python, ['-I', '-m', 'pip', 'install', '--isolated', '--only-binary=:all:', '--disable-pip-version-check', '--no-warn-script-location', '--target', staging, '--index-url', this.pypi, ...extra, ...deps], 30 * 60_000, signal);
+      const [checkName, checkScript] = depsCheckOf(id);
+      const check = join(this.o.dir, checkName);
+      writeFileSync(check, checkScript);
       await this.exec(this.python, ['-I', '-B', check, staging], 120_000, signal);
       writeFileSync(join(staging, '.ready'), deps.join(' '));
       rmSync(site, { recursive: true, force: true });
@@ -502,7 +512,7 @@ export class LocalAiService {
     if (pending) return pending;
     const start = (async () => {
       const bridge = join(this.o.dir, `${id}_bridge.py`);
-      writeFileSync(bridge, id === 'lancet' ? LANCET_BRIDGE : isWhisper(id) ? WHISPER_BRIDGE : EMBEDDINGS_BRIDGE);
+      writeFileSync(bridge, bridgeOf(id));
       const w = new PyWorker(this.python, ['-I', '-B', '-u', bridge, this.componentDir(id), this.siteDir(id)], this.env());
       await w.start(120_000);
       this.workers.set(id, w);
@@ -576,6 +586,18 @@ export class LocalAiService {
     const r = await w.request({ audio: audioBase64, language, prompt }, 10 * 60_000, signal);
     if (typeof r.error === 'string') throw new HarnessError('provider_stream', `Reconnaissance vocale : ${r.error}`);
     return { text: typeof r.text === 'string' ? r.text : '', language: typeof r.language === 'string' ? r.language : null };
+  }
+
+  /**
+   * Synthèse vocale (Pocket TTS) : PCM 16 bits mono, base64. Le premier passage d'une langue charge
+   * son modèle (une seconde environ) ; le processus reste prêt 10 minutes.
+   */
+  async synthesize(text: string, language: 'fr' | 'en', voice: string, signal?: AbortSignal): Promise<{ audioBase64: string; sampleRate: number }> {
+    if (!this.installed('pocket-tts')) throw new HarnessError('unavailable', 'Pocket TTS non installé (Réglages › Fonctions IA › Synthèse vocale).');
+    const w = await this.worker('pocket-tts');
+    const r = await w.request({ text: text.slice(0, 4000), language, voice }, 5 * 60_000, signal);
+    if (typeof r.error === 'string') throw new HarnessError('provider_stream', `Synthèse vocale : ${r.error}`);
+    return { audioBase64: typeof r.audio === 'string' ? r.audio : '', sampleRate: typeof r.sample_rate === 'number' ? r.sample_rate : 24000 };
   }
 
   dispose(): void {

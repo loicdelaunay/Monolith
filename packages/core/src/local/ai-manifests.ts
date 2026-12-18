@@ -9,7 +9,7 @@ export interface PinnedFile {
 }
 
 export interface ModelManifest {
-  id: 'lancet' | 'minilm' | 'whisper-tiny' | 'whisper-base' | 'whisper-small';
+  id: 'lancet' | 'minilm' | 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'pocket-tts';
   version: string;
   /** Dépôt Hugging Face, révision figée et préfixe des fichiers dans le dépôt. */
   repo: string;
@@ -104,6 +104,38 @@ export const WHISPER_MANIFESTS: Record<'whisper-tiny' | 'whisper-base' | 'whispe
   },
 };
 
+/**
+ * Kyutai Pocket TTS (100 M de paramètres, CPU) : synthèse vocale en français et en anglais, sans le
+ * clonage de voix (dépôt sans compte à créer). Poids CC BY 4.0 (attribution : Kyutai). Voix retenues :
+ * Estelle, Marius, Javert (CC0), Alba, Fantine et Charles (CC BY 4.0 : Alba MacKenna, jeu VCTK) ; les
+ * voix à usage non commercial (Expresso, EARS) sont écartées.
+ */
+export const POCKET_TTS_MANIFEST: ModelManifest = {
+  id: 'pocket-tts',
+  version: 'pocket-tts-without-voice-cloning',
+  repo: 'kyutai/pocket-tts-without-voice-cloning',
+  revision: '0fc18535ef60b43603130f82832a2b6dbbe6b04b',
+  prefix: 'languages/',
+  files: [
+    { path: 'french/model.safetensors', size: 219029196, sha256: '56366cfed6c25bfcd3bf4c61e66e06efaf52e78a5d06e1dcade1c588495bc699' },
+    { path: 'french/tokenizer.json', size: 246403, sha256: '6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f' },
+    { path: 'french/embeddings/estelle.safetensors', size: 7571256, sha256: 'd9efd55657f74ba9483caec23f9fd1d155e121b058feef86af3760d54ea8aa15' },
+    { path: 'french/embeddings/alba.safetensors', size: 6244152, sha256: '4c80b1438668290542068bbc9515abd2c267f4cc86764c6633fcde395d1b2681' },
+    { path: 'french/embeddings/fantine.safetensors', size: 6440760, sha256: '2ebba7baef8586851c589226e58414b21386a20dbac4c45746cd4317e51ff57b' },
+    { path: 'french/embeddings/marius.safetensors', size: 6244152, sha256: 'f2b741148f2bc01f617e0aedfc5767f477b150b36f98490fa49f8ed0a39556fd' },
+    { path: 'french/embeddings/javert.safetensors', size: 6145848, sha256: 'de53da3263a749289bfed884faab4aba87541133828af506412f88becd3adbc1' },
+    { path: 'french/embeddings/charles.safetensors', size: 6195000, sha256: '956942f32745023f512ca99a45514648c8bbf4a4edc5bb5fdcb7c1a5dd5fbf97' },
+    { path: 'english/model.safetensors', size: 219029196, sha256: '4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d' },
+    { path: 'english/tokenizer.json', size: 245020, sha256: 'f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687' },
+    { path: 'english/embeddings/estelle.safetensors', size: 7571256, sha256: '20c008682e0ffff57fc642fa8c61f711b1789bd0f42c50d0d0c5e55ae09fbc67' },
+    { path: 'english/embeddings/alba.safetensors', size: 6244152, sha256: '5850f417028fb2bf6de31e5e395e56ee7a21ac0e52ef31aebd4a6a2847d72e9c' },
+    { path: 'english/embeddings/fantine.safetensors', size: 6440760, sha256: '2c3cde0d2324a9bf4d77dc28f9bfb9fe78e8e1f8c29a412f035fb4855b09fda3' },
+    { path: 'english/embeddings/marius.safetensors', size: 6244152, sha256: '05621a1fa88bfe110063dd6fd206d0262891e374a36a04edc309317e961f14c9' },
+    { path: 'english/embeddings/javert.safetensors', size: 6145848, sha256: '2bfe465c053195e9650cbdee889de3c941971ced3f2c69f71ad3e91cde202948' },
+    { path: 'english/embeddings/charles.safetensors', size: 6195000, sha256: '007c66f069aa3a564139974e5d4e1e1902ae95d91e76963bee64f4309a75cf8f' },
+  ],
+};
+
 /** Python autonome (python-build-standalone) : version, publication et empreinte par plateforme. */
 export const PYTHON_RUNTIME = {
   version: '3.13.15',
@@ -122,3 +154,12 @@ export const PYTHON_DEPENDENCIES = ['numpy==2.2.6', 'tokenizers==0.22.2', 'onnxr
 
 /** Dépendances de la reconnaissance vocale (environnement séparé : les autres composants ne sont pas réinstallés). */
 export const WHISPER_DEPENDENCIES = [...PYTHON_DEPENDENCIES, 'faster-whisper==1.2.1', 'ctranslate2==4.9.4', 'av==19.1.0'];
+
+/**
+ * Dépendances de Pocket TTS (PyTorch CPU). Sous Linux, la roue PyTorch de PyPI embarque CUDA (plusieurs
+ * Go) : la version CPU vient de l'index PyTorch. tokenizers est épinglé (la 1.0 change son interface).
+ */
+export function speechDependencies(platform: NodeJS.Platform = process.platform): string[] {
+  return ['numpy==2.2.6', 'tokenizers==0.22.2', platform === 'linux' ? 'torch==2.16.0+cpu' : 'torch==2.16.0', 'pocket-tts==4.0.1'];
+}
+export const PYTORCH_CPU_INDEX = 'https://download.pytorch.org/whl/cpu';

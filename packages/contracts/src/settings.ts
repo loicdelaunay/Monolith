@@ -115,8 +115,10 @@ export interface Settings {
     source: DecisionSource;
     /** Modèle Baseten (API) ; Elephant 9B par défaut. */
     basetenModel: string;
-    /** Serveur Elephant local (POST /v1/systemone, même format que l'API Baseten). */
+    /** Serveur local (POST /v1/systemone, même format que l'API Baseten) : Ollama ou serveur Elephant. */
     localUrl: string;
+    /** Modèle demandé au serveur local (Ollama : nemotron-3.5-decision, d3.1-nano…) ; vide : Elephant. */
+    localModel: string;
     /** Validateur du mode Automatique par le modèle de décision : probabilité de risque à partir de laquelle l'accord est demandé. */
     riskThreshold: number;
   };
@@ -131,11 +133,23 @@ export interface Settings {
     language: string;
     /** Conversation vocale : envoi après ce silence (ms). */
     silenceMs: number;
-    /** Conversation vocale : réponse lue à voix haute (synthèse vocale du système). */
+    /** Conversation vocale : réponse lue à voix haute (synthèse vocale réglée dans `speech`). */
     readAloud: boolean;
-    /** Voix de la synthèse (nom) ; vide : voix par défaut du système pour la langue. */
+    /** Voix du système pour la synthèse (nom) ; vide : voix par défaut du système pour la langue. */
     voiceName: string;
+    /** Vitesse de lecture (tous les moteurs de synthèse). */
     rate: number;
+  };
+  /** Synthèse vocale : lecture des réponses à voix haute (conversation vocale, bouton « Écouter »). */
+  speech: {
+    /** system : voix du système ; local : Kyutai Pocket TTS sur le poste ; api : /audio/speech d'une connexion compatible OpenAI. */
+    engine: 'system' | 'local' | 'api';
+    /** Voix de Pocket TTS pour le français et pour l'anglais. */
+    localVoiceFr: string;
+    localVoiceEn: string;
+    apiProviderId: Id | null;
+    apiModel: string;
+    apiVoice: string;
   };
   /** Contrôle rapide (Windows) : piloter l'ordinateur à la voix ou au clavier, comme OpenAI Skydive. */
   quickControl: {
@@ -388,6 +402,14 @@ export const DEFAULT_SETTINGS: Settings = {
     voiceName: '',
     rate: 1,
   },
+  speech: {
+    engine: 'system',
+    localVoiceFr: 'estelle',
+    localVoiceEn: 'alba',
+    apiProviderId: null,
+    apiModel: 'voxtral-mini-tts-2603',
+    apiVoice: '',
+  },
   quickControl: {
     enabled: true,
     helperProviderId: null,
@@ -400,6 +422,7 @@ export const DEFAULT_SETTINGS: Settings = {
     source: 'conversation',
     basetenModel: 'decision-models/baseten-elephant-9b-latest',
     localUrl: 'http://127.0.0.1:8765',
+    localModel: '',
     riskThreshold: 0.3,
   },
   agent: {

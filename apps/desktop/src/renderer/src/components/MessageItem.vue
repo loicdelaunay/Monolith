@@ -6,6 +6,9 @@ import ProgressSpinner from 'primevue/progressspinner';
 import type { AttachmentRef, Message, MessagePart } from '@monolith/contracts';
 import { isMine, messageVersions, store, toolDrafts } from '../stores/app.ts';
 import { formatDuration, formatTokens, throughput } from '../lib/format.ts';
+import { speak, speakableText, speechState, stopSpeaking } from '../lib/voice.ts';
+import { api } from '../api.ts';
+import { useToast } from 'primevue/usetoast';
 import MarkdownView from './MarkdownView.vue';
 import AttachmentChip from './AttachmentChip.vue';
 import ToolCallBubble from './tools/ToolCallBubble.vue';
@@ -65,6 +68,30 @@ const retryInfo = computed(() => {
 
 const tps = computed(() => (store.settings?.chat.showThroughput ? throughput(props.message) : null));
 const copied = ref(false);
+const toast = useToast();
+const listening = computed(() => speechState.id === `msg-${props.message.id}`);
+/** Lecture à voix haute de la réponse (moteur réglé dans Réglages › Fonctions IA › Synthèse vocale). */
+function listen() {
+  if (listening.value) return stopSpeaking();
+  const text = speakableText(parts.value.filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n\n'));
+  const s = store.settings;
+  const lang = s?.voice.language && s.voice.language !== 'auto' ? s.voice.language : undefined;
+  void speak(text, {
+    id: `msg-${props.message.id}`,
+    engine: s?.speech.engine ?? 'system',
+    voiceName: s?.voice.voiceName,
+    rate: s?.voice.rate ?? 1,
+    lang,
+    onError: (message) => toast.add({ severity: 'warn', summary: t('aiFeatures.speech.failed'), detail: message, life: 6000 }),
+  });
+}
+/** Pocket TTS : le processus démarre dès le survol du bouton (quelques secondes gagnées au premier clic). */
+let prepared = 0;
+function prepareSpeech() {
+  if (store.settings?.speech.engine !== 'local' || Date.now() - prepared < 60_000) return;
+  prepared = Date.now();
+  void api.call('speech.prepare').catch(() => undefined);
+}
 async function copy() {
   const text = parts.value.filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n\n');
   await navigator.clipboard.writeText(text);
@@ -237,6 +264,9 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
         <span v-if="reasoningInfo" class="reasoning-info" :class="{ fallback: reasoningInfo.fallback, smart: reasoningInfo.smart }" v-tooltip.top="reasoningInfo.detail || undefined">
           <i class="pi pi-sparkles" /> {{ reasoningInfo.text }}
         </span>
+        <button type="button" class="mh-icon-btn copy" :class="{ on: listening }" :aria-label="listening ? t('chat.stopListening') : t('chat.listen')" :aria-pressed="listening" v-tooltip.top="listening ? t('chat.stopListening') : t('chat.listen')" @pointerenter="prepareSpeech" @focus="prepareSpeech" @click="listen">
+          <i class="pi" :class="listening ? (speechState.loading ? 'pi-spin pi-spinner' : 'pi-stop') : 'pi-volume-up'" />
+        </button>
         <button type="button" class="mh-icon-btn copy" :aria-label="t('actions.forkHere')" v-tooltip.top="t('actions.forkHere')" @click="emit('fork')"><i class="pi pi-clone" /></button>
         <button type="button" class="mh-icon-btn copy" :aria-label="t('chat.copyMessage')" v-tooltip.top="copied ? t('common.copied') : t('chat.copyMessage')" @click="copy">
           <i class="pi" :class="copied ? 'pi-check' : 'pi-copy'" />
@@ -485,6 +515,7 @@ function lastStep(s: Extract<Segment, { kind: 'activity' }>): string | null {
   opacity: 0;
 }
 .msg:hover .copy,
+.copy.on,
 .copy:focus-visible {
   opacity: 1;
 }
