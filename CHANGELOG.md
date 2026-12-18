@@ -2,6 +2,22 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Réglages › Fonctions IA** (nouvel onglet) : une carte par fonction confiée à un modèle d'appoint — modèle de décision, reconnaissance vocale, Contrôle rapide, validateur du mode Automatique, nommage automatique, vision de secours. Les anciens emplacements (Chat, Skills, Autorisations) renvoient vers l'onglet.
+- **Modèle de décision** : répond à des questions fermées (choix, oui/non, score) par des probabilités, en une passe. Sources : Baseten Elephant 9B par l'API Baseten (clé chiffrée sur le poste), serveur Elephant local (script Python fourni pour une machine Linux ou WSL avec carte NVIDIA, le runtime officiel n'existant que sous cette forme), ou n'importe quelle connexion de chat. Bouton « Tester », détection de la carte NVIDIA. Il sert à :
+  - **Auto intelligent** : niveau de réflexion choisi par Elephant, avec sa probabilité ;
+  - **validateur du mode Automatique** : nouvelle option « modèle de décision », avec un seuil de risque réglable ;
+  - **Contrôle rapide**.
+- **Reconnaissance vocale** : bouton micro dans la zone de saisie.
+  - Dictée : le texte reconnu s'insère au curseur, vous relisez puis envoyez.
+  - Conversation vocale : envoi après un silence, réponse lue à voix haute (voix et vitesse réglables), puis nouvelle écoute.
+  - Moteur : Whisper sur le poste (tiny 75 Mo par défaut, base, small ; téléchargé après accord, exécuté sur le CPU) ou API de transcription d'une connexion compatible OpenAI (OpenAI, Groq…).
+  - Le micro (audio seul) n'est autorisé que pour les fenêtres de Monolith.
+- **Contrôle rapide** (Windows, façon OpenAI Skydive) : bouton sous « Nouvelle conversation » quand le modèle de décision est prêt. Une barre flottante reçoit la demande (dictée ou écrite) ; Monolith réduit sa fenêtre et pilote l'application au premier plan : le modèle de décision choisit chaque action parmi les éléments de l'écran (UI Automation), un modèle de raisonnement facultatif écrit le texte à saisir et reprend la main quand la décision hésite (sinon une question vous est posée). Pause annulable avant une action risquée (envoyer, supprimer, payer, publier), consignes en cours de route, Échap deux fois pour arrêter.
+- **Agents** : par défaut, aucune limite de tours ni de délai, et chaque sous-agent reprend le modèle, la réflexion, le contexte, les skills imposés, les serveurs MCP et les autorisations de son parent ; le modèle parent peut lui fixer un budget, un autre modèle ou un niveau de réflexion. L'interrupteur « Personnaliser les réglages » (désactivé par défaut) rétablit les limites réglées, qui plafonnent alors les budgets du parent.
+- **Barre latérale** : « Nouvelle conversation » et une loupe sur une même ligne ; la loupe (ou Ctrl+K) ouvre la recherche sur toute la largeur.
+
 ## 3.0.0-alpha.50 — 2026-12-16
 
 - **Discussion latérale** (panneau de travail, onglet Discussion) : une conversation annexe, à côté de la conversation ouverte, qui répond même pendant que la principale génère. Le modèle connaît l'état de la conversation principale (échanges récents, outils résumés, relus à chaque message) ; rien n'est ajouté à la principale. Plusieurs discussions par conversation ; elles n'apparaissent pas dans la barre latérale et sont supprimées avec leur conversation. Chaque message renvoie l'état de la principale au modèle (jusqu'à environ 15 000 jetons).

@@ -164,7 +164,6 @@ const pct = (p: number | null) => (p === null ? '' : ` · ${Math.round(p * 100)}
   background: var(--mh-elevated);
   border: 1px solid var(--mh-border);
   border-radius: var(--mh-radius);
-  min-height: 100vh;
   box-sizing: border-box;
 }
 .qc.running {

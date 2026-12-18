@@ -366,12 +366,6 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
         </button>
         <button type="button" class="mh-icon-btn search-btn" :aria-label="t('common.search')" v-tooltip.bottom="`${t('common.search')} (Ctrl+K)`" @click="openSearch"><i class="pi pi-search" /></button>
       </div>
-      <!-- Contrôle rapide : visible quand le modèle de décision est prêt (Windows). -->
-      <button v-if="!searchOpen && store.quick?.available" type="button" class="quick-btn" :class="{ live: store.quick.state?.running }" @click="host.openQuickControl()">
-        <i class="pi pi-bolt" />
-        <span>{{ t('quick.title') }}</span>
-        <span v-if="store.quick.state?.running" class="quick-live">{{ t('quick.running') }}</span>
-      </button>
       <div v-else class="top-row">
         <IconField class="search">
           <InputIcon class="pi pi-search" />
@@ -379,6 +373,12 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
         </IconField>
         <button type="button" class="mh-icon-btn search-btn" :aria-label="t('sidebar.closeSearch')" v-tooltip.bottom="t('sidebar.closeSearch')" @mousedown.prevent @click="closeSearch"><i class="pi pi-times" /></button>
       </div>
+      <!-- Contrôle rapide : visible quand le modèle de décision est prêt (Windows). -->
+      <button v-if="!searchOpen && store.quick?.available" type="button" class="quick-btn" :class="{ live: store.quick.state?.running }" @click="host.openQuickControl()">
+        <i class="pi pi-bolt" />
+        <span>{{ t('quick.title') }}</span>
+        <span v-if="store.quick.state?.running" class="quick-live">{{ t('quick.running') }}</span>
+      </button>
     </div>
 
     <div class="scroll">

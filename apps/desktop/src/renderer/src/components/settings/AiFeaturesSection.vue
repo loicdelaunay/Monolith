@@ -239,7 +239,7 @@ python3 monolith-elephant-server.py --model ./elephant-1 --port 8765</pre>
       <div v-if="d.voice.readAloud" class="mh-row wrap">
         <div class="mh-field">
           <label for="voice-name">{{ t('aiFeatures.voice.voiceName') }}</label>
-          <Select input-id="voice-name" v-model="d.voice.voiceName" :options="systemVoices" option-label="label" option-value="value" filter class="wide" />
+          <Select input-id="voice-name" v-model="d.voice.voiceName" :options="systemVoices" option-label="label" option-value="value" filter class="wide" :aria-label="t('aiFeatures.voice.voiceName')" />
         </div>
         <div class="mh-field grow">
           <label id="voice-rate">{{ t('aiFeatures.voice.rate', { value: d.voice.rate.toFixed(1) }) }}</label>
