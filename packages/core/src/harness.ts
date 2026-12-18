@@ -125,6 +125,7 @@ export class Harness {
   readonly db: Database;
   readonly secrets: SecretStore;
   readonly decision: DecisionService;
+  private decisionTimer: NodeJS.Timeout | null = null;
   readonly settings: SettingsService;
   readonly projects: ProjectService;
   readonly conversations: ConversationService;
@@ -287,7 +288,8 @@ export class Harness {
     });
     this.events.on('settings.changed', () => this.decision.onSettings());
     // Au démarrage : essai du modèle de décision dédié s'il n'a pas répondu depuis un jour (rien sans modèle dédié).
-    setTimeout(() => this.decision.onSettings(), 4000).unref?.();
+    this.decisionTimer = setTimeout(() => this.decision.onSettings(), 4000);
+    this.decisionTimer.unref?.();
     this.assets = new AssetService(join(this.layout.workspace, 'assets'), this.events);
     this.memory = new MemoryService(this.db, this.events, () => this.settings.get().memory.maxItems);
     this.localAi = new LocalAiService({ dir: join(this.layout.root, 'local', 'ai'), events: this.events, logger: this.logger, ...(options.localAi ?? {}) });
@@ -508,6 +510,8 @@ export class Harness {
     await this.webHttp.dispose();
     await this.local.dispose();
     this.quick.dispose();
+    if (this.decisionTimer) clearTimeout(this.decisionTimer);
+    this.decision.dispose();
     await this.desktop?.dispose();
     this.updates.dispose();
     this.localAi.dispose();

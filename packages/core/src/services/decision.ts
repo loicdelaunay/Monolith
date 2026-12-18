@@ -50,8 +50,16 @@ export class DecisionService {
   private checking: Promise<DecisionStatus> | null = null;
   private lastFingerprint: string | null = null;
 
+  private disposed = false;
+
+  /** Moteur arrêté : plus d'essai (la base est fermée). */
+  dispose(): void {
+    this.disposed = true;
+  }
+
   /** Réglages modifiés : nouvel essai seulement si le modèle de décision a changé. */
   onSettings(): void {
+    if (this.disposed) return;
     const fp = this.fingerprint(this.deps.settings());
     if (fp === this.lastFingerprint) return;
     this.lastFingerprint = fp;
@@ -158,6 +166,7 @@ export class DecisionService {
       } catch (e) {
         check = { ok: false, at: new Date().toISOString(), latencyMs: null, error: (e as Error).message.slice(0, 300) };
       }
+      if (this.disposed) return this.status();
       this.saveCheck(s, check);
       const st = this.status();
       this.deps.events.emit('decision.changed', st);
