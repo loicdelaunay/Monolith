@@ -284,3 +284,15 @@ select {
   color: var(--mh-muted);
   margin-left: 4px;
 }
+
+/* Lien vers une autre section (bouton présenté comme un lien). */
+.mh-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--mh-accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

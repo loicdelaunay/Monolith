@@ -417,8 +417,17 @@ if (!smoke && !app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
-    // Aucune permission web (caméra, micro, notifications…) n'est accordée à l'interface.
-    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    // Aucune permission web n'est accordée à l'interface, sauf le micro (audio seul) pour la reconnaissance
+    // vocale, et seulement aux fenêtres de Monolith (jamais aux pages chargées dans le navigateur intégré).
+    const ourContents = (wc: Electron.WebContents | null) => {
+      const win = wc ? BrowserWindow.fromWebContents(wc) : null;
+      return !!win && (win === mainWindow || [...toolWindows.values()].includes(win));
+    };
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+      const media = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+      callback(permission === 'media' && media.length > 0 && media.every((m) => m === 'audio') && ourContents(wc));
+    });
+    session.defaultSession.setPermissionCheckHandler((wc, permission, _origin, details) => permission === 'media' && (details as { mediaType?: string }).mediaType === 'audio' && ourContents(wc));
     protocol.handle(WIDGET_SCHEME, (request) => widgetResponse(request.url));
     registerIpc();
     // Moteur arrêté trop souvent : chaque fenêtre l'affiche et propose de le relancer.

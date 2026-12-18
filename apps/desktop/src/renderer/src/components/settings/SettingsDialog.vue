@@ -14,6 +14,7 @@ import { store } from '../../stores/app.ts';
 import { uiState, type SettingsSectionId } from '../../ui-state.ts';
 import GeneralSection from './GeneralSection.vue';
 import ChatSection from './ChatSection.vue';
+import AiFeaturesSection from './AiFeaturesSection.vue';
 import AppearanceSection from './AppearanceSection.vue';
 import ProvidersSection from './ProvidersSection.vue';
 import ResetSection from './ResetSection.vue';
@@ -40,6 +41,7 @@ const toast = useToast();
 const SECTIONS: { id: SettingsSectionId; icon: string; tranche?: string }[] = [
   { id: 'general', icon: 'pi-sliders-h' },
   { id: 'chat', icon: 'pi-comments' },
+  { id: 'ai', icon: 'pi-sparkles' },
   { id: 'appearance', icon: 'pi-palette' },
   { id: 'providers', icon: 'pi-server' },
   { id: 'local', icon: 'pi-desktop' },
@@ -78,7 +80,9 @@ function sectionText(id: SettingsSectionId): string {
             ? JSON.stringify(tm('agentsSettings'))
             : id === 'server'
               ? JSON.stringify(tm('serverClient'))
-              : '';
+              : id === 'ai'
+                ? JSON.stringify(tm('aiFeatures'))
+                : '';
   return `${own} ${nested}`.toLowerCase();
 }
 const visibleSections = computed(() => {
@@ -203,6 +207,7 @@ function onVisible(v: boolean) {
         <h2>{{ t(`settings.sections.${current.id}`) }}</h2>
         <GeneralSection v-if="current.id === 'general'" :draft="draft.value" />
         <ChatSection v-else-if="current.id === 'chat'" :draft="draft.value" />
+        <AiFeaturesSection v-else-if="current.id === 'ai'" :draft="draft.value" />
         <AppearanceSection v-else-if="current.id === 'appearance'" :draft="draft.value" />
         <ProvidersSection v-else-if="current.id === 'providers'" :draft="draft.value" @update:dirty="(v: boolean) => (providersDirty = v)" />
         <SkillsSection v-else-if="current.id === 'skills'" :draft="draft.value" />

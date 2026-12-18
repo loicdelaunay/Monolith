@@ -29,6 +29,7 @@ import QuickSettings from './QuickSettings.vue';
 import ContextRing from './ContextRing.vue';
 import AttachmentChip from './AttachmentChip.vue';
 import TemplatesDialog from './TemplatesDialog.vue';
+import VoiceControls from './VoiceControls.vue';
 
 const props = defineProps<{ conversation: Conversation }>();
 const emit = defineEmits<{ sent: []; 'open-goal': [] }>();
@@ -455,6 +456,25 @@ async function attachFolder() {
   for (const err of errors) toast.add({ severity: 'error', summary: t('composer.attachmentRejected'), detail: err, life: 8000 });
 }
 
+// ---------- Voix : dictée insérée au curseur, conversation vocale envoyée telle quelle ----------
+function insertDictation(spoken: string) {
+  const el = textarea.value;
+  const pos = el?.selectionStart ?? text.value.length;
+  const before = text.value.slice(0, pos);
+  const after = text.value.slice(pos);
+  const piece = `${before && !/\s$/.test(before) ? ' ' : ''}${spoken}${after && !/^\s/.test(after) ? ' ' : ''}`;
+  text.value = before + piece + after;
+  void nextTick(() => {
+    el?.focus();
+    el?.setSelectionRange(pos + piece.length, pos + piece.length);
+  });
+}
+async function sendVoice(spoken: string) {
+  text.value = spoken;
+  await nextTick();
+  await send(generating.value ? 'queue' : 'send');
+}
+
 // ---------- Modèles de messages ----------
 const templatesPop = ref<InstanceType<typeof Popover> | null>(null);
 const templatesOpen = ref(false);
@@ -594,6 +614,7 @@ defineExpose({ focus: () => textarea.value?.focus() });
           <Menu ref="plusMenu" :model="plusItems" popup />
           <input ref="fileInput" type="file" multiple hidden @change="onPick" />
           <QuickSettings v-if="!guest" :conversation="conversation" />
+          <VoiceControls v-if="!guest" :conversation="conversation" @dictated="insertDictation" @send="sendVoice" />
         </div>
         <div class="right">
           <span class="meta">

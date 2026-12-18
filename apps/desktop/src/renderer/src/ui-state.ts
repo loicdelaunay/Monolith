@@ -4,6 +4,7 @@ import type { Id, Settings } from '@monolith/contracts';
 export type SettingsSectionId =
   | 'general'
   | 'chat'
+  | 'ai'
   | 'appearance'
   | 'providers'
   | 'skills'
