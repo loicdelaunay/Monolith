@@ -50,6 +50,8 @@ export interface DecisionStatus {
   keyHint: string | null;
   /** Dernier essai : le modèle dédié répond-il ? null : jamais essayé avec ces réglages. */
   check: DecisionCheck | null;
+  /** Modèle dédié utilisable (Contrôle rapide) : essai réussi, ou connexion de chat pas encore essayée. */
+  ready: boolean;
 }
 
 /** Carte graphique NVIDIA du poste (runtime local d'Elephant : CUDA). */

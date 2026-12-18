@@ -113,13 +113,15 @@ export class DecisionService {
           : source === 'provider' && target
             ? `${this.deps.providerName(target.providerId) ?? '?'} / ${target.model}`
             : null;
-    return { source, dedicated, label, keySaved: this.deps.secrets.has(KEY_ID), keyHint: this.deps.secrets.hint(KEY_ID), check: dedicated ? this.storedCheck(s) : null };
+    const check = dedicated ? this.storedCheck(s) : null;
+    // Connexion de chat jamais essayée : considérée prête ; un essai en échec la retire.
+    const ready = dedicated && (check ? check.ok : source === 'provider');
+    return { source, dedicated, label, keySaved: this.deps.secrets.has(KEY_ID), keyHint: this.deps.secrets.hint(KEY_ID), check, ready };
   }
 
   /** Le modèle de décision dédié répond (Contrôle rapide, validateur). */
   ready(): boolean {
-    const st = this.status();
-    return st.dedicated && !!st.check?.ok;
+    return this.status().ready;
   }
 
   async setKey(key: string | null): Promise<DecisionStatus> {
@@ -135,7 +137,9 @@ export class DecisionService {
   changed(): DecisionStatus {
     const st = this.status();
     this.deps.events.emit('decision.changed', st);
-    if (st.dedicated && (!st.check || Date.now() - Date.parse(st.check.at) > CHECK_TTL_MS)) void this.test().catch(() => undefined);
+    // Essai automatique pour Elephant seulement (question courte, coût négligeable) ; une connexion de chat
+    // n'est essayée que sur demande (bouton « Tester »), sans requête imprévue.
+    if (st.dedicated && (st.source === 'baseten' || st.source === 'local') && (!st.check || Date.now() - Date.parse(st.check.at) > CHECK_TTL_MS)) void this.test().catch(() => undefined);
     return st;
   }
 
