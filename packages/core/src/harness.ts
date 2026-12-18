@@ -67,6 +67,7 @@ import { discoverSkills, PYTHON_TOOLS, ragTools, skillTools } from './tools/know
 import { HttpClient } from './providers/http.ts';
 import { DecisionService } from './services/decision.ts';
 import { VoiceService } from './services/voice.ts';
+import { QuickControlService } from './quick/quick-control.ts';
 import { ELEPHANT_SERVER_FILE, ELEPHANT_SERVER_PY } from './local/elephant-server.ts';
 import { trustSystemCertificates } from './net/certificates.ts';
 import { OpenAICompatibleAdapter } from './providers/openai-compatible.ts';
@@ -97,6 +98,8 @@ export interface HarnessOptions {
   localEndpoints?: { hfBase?: string; githubApi?: string };
   /** Contrôle du bureau (tests) ; par défaut UI Automation sous Windows avec l'interface de bureau. */
   desktopDriver?: DesktopDriver | null;
+  /** Contrôle rapide : plateforme et délai entre étapes imposés (tests). */
+  quickControl?: { platform?: string; settleMs?: number };
   /** IA locale auxiliaire (LANCET Nano, MiniLM) : adresses et Python imposé (tests). */
   localAi?: Omit<LocalAiOptions, 'dir' | 'events' | 'logger'>;
   /** Mises à jour : vérification automatique (version installée) et adresses (tests). */
@@ -155,6 +158,7 @@ export class Harness {
   readonly updates: UpdateService;
   readonly localAi: LocalAiService;
   readonly voice: VoiceService;
+  readonly quick: QuickControlService;
   readonly dashboard: DashboardService;
   readonly notifications: NotificationService;
   readonly scheduler: SchedulerService;
@@ -288,6 +292,20 @@ export class Harness {
     this.memory = new MemoryService(this.db, this.events, () => this.settings.get().memory.maxItems);
     this.localAi = new LocalAiService({ dir: join(this.layout.root, 'local', 'ai'), events: this.events, logger: this.logger, ...(options.localAi ?? {}) });
     this.voice = new VoiceService({ settings: () => this.settings.get(), providers: this.providers, usage: this.usage, localAi: this.localAi });
+    this.quick = new QuickControlService({
+      settings: () => this.settings.get(),
+      decision: this.decision,
+      driver: () => this.desktopDriver(),
+      complete: async (providerId, model, messages, signal) => (await this.studio.complete(await this.studio.target(providerId, model), messages, 'tool', signal)).text,
+      events: this.events,
+      logger: this.logger,
+      host: (method, params) => (this.hostBridge ? this.hostBridge.request(method, params) : Promise.resolve(null)),
+      desktop: options.host === 'desktop',
+      ...(options.quickControl ?? {}),
+    });
+    // Le Contrôle rapide apparaît ou disparaît avec le modèle de décision et les réglages.
+    this.events.on('decision.changed', () => this.events.emit('quick.changed', this.quick.status()));
+    this.events.on('settings.changed', () => this.events.emit('quick.changed', this.quick.status()));
     this.rag = new RagService(this.db, this.events, this.providers, http, () => this.settings.get(), this.localAi);
     this.sandbox = new SandboxService(this.resources, join(this.layout.workspace, 'sandboxes'));
     this.mcp = new McpService(this.db, this.events, this.secrets, this.tools, this.logger, (_ctx, name, data) => this.attachments.storeImage(name, data).id);
@@ -489,6 +507,7 @@ export class Harness {
     await this.chrome.dispose();
     await this.webHttp.dispose();
     await this.local.dispose();
+    this.quick.dispose();
     await this.desktop?.dispose();
     this.updates.dispose();
     this.localAi.dispose();
@@ -866,6 +885,11 @@ export class Harness {
       'decision.serverScript': () => ({ fileName: ELEPHANT_SERVER_FILE, content: ELEPHANT_SERVER_PY }),
       'decision.decide': (p) => this.decision.decide(p.state, p.questions, AbortSignal.timeout(90_000)),
       'voice.status': () => this.voice.status(),
+      'quick.status': () => this.quick.status(),
+      'quick.start': (p) => this.quick.start(p.instruction),
+      'quick.guide': (p) => this.quick.guide(p.text),
+      'quick.stop': () => this.quick.stop(),
+      'quick.confirm': (p) => this.quick.confirm(p.proceed),
       'voice.transcribe': (p) => this.voice.transcribe(p.audioBase64, AbortSignal.timeout(10 * 60_000)),
       'server.connect': (p) => this.server.connect(p),
       'server.disconnect': () => this.server.disconnect(),

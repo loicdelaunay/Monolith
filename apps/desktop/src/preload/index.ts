@@ -43,6 +43,14 @@ const host: HostApi = {
   showItemInFolder: (path) => ipcRenderer.invoke('host:showItemInFolder', path),
   openToolWindow: (tool, title) => ipcRenderer.invoke('host:openToolWindow', tool, title),
   openSwarmWindow: (conversationId, title) => ipcRenderer.invoke('host:openSwarmWindow', conversationId, title),
+  openQuickControl: () => ipcRenderer.invoke('host:openQuickControl'),
+  showMainWindow: () => ipcRenderer.invoke('host:showMain'),
+  resizeQuickBar: (height) => ipcRenderer.invoke('host:resizeQuickBar', height),
+  onQuickStop: (listener) => {
+    const l = () => listener();
+    ipcRenderer.on('quick:stop', l);
+    return () => ipcRenderer.off('quick:stop', l);
+  },
   openInMain: (conversationId) => ipcRenderer.invoke('host:openInMain', conversationId),
   onOpenConversation: (listener) => {
     const l = (_e: unknown, id: number) => listener(id);

@@ -1,6 +1,6 @@
 // Processus principal Electron : fenêtres, barre de titre, dialogues natifs et cycle de vie du
 // moteur. Aucune requête SQL ni aucun streaming ici : le moteur tourne dans un utilityProcess.
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, screen, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeTheme, Notification, protocol, screen, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { applyLaunch, readLaunch, writeLaunch } from './launch.ts';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -58,7 +58,65 @@ const browser = new BrowserManager(
 );
 const media = new MediaRenderer();
 engine.hostHandler = (method, params) =>
-  method === 'app.installUpdate' ? installUpdate(params, portableExeDir(), () => app.quit()) : method === 'media.render' ? media.render(params as unknown as MediaRenderParams) : browser.hostRequest(method, params);
+  method === 'app.installUpdate'
+    ? installUpdate(params, portableExeDir(), () => app.quit())
+    : method === 'media.render'
+      ? media.render(params as unknown as MediaRenderParams)
+      : method === 'quick.running'
+        ? Promise.resolve(quickRunning(params.running === true))
+        : method === 'quick.ignoreEscape'
+          ? Promise.resolve(void (escapeIgnoredUntil = Date.now() + Math.min(5000, Number(params.ms) || 1500)))
+          : browser.hostRequest(method, params);
+
+// ---------- Contrôle rapide : barre flottante, fenêtre principale réduite, Échap deux fois pour arrêter ----------
+let escapeIgnoredUntil = 0;
+let lastEscape = 0;
+function quickBar(): BrowserWindow | null {
+  const w = toolWindows.get('quick');
+  return w && !w.isDestroyed() ? w : null;
+}
+function quickRunning(running: boolean): void {
+  const bar = quickBar();
+  if (running) {
+    // L'application visée repasse au premier plan ; la barre reste visible au-dessus.
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMinimized()) mainWindow.minimize();
+    bar?.blur();
+    if (!globalShortcut.isRegistered('Escape')) {
+      globalShortcut.register('Escape', () => {
+        const now = Date.now();
+        if (now < escapeIgnoredUntil) return;
+        if (now - lastEscape < 1000) {
+          lastEscape = 0;
+          quickBar()?.webContents.send('quick:stop');
+        } else lastEscape = now;
+      });
+    }
+  } else if (globalShortcut.isRegistered('Escape')) {
+    globalShortcut.unregister('Escape');
+  }
+}
+function openQuickBar(): void {
+  const existing = quickBar();
+  if (existing) {
+    existing.show();
+    existing.focus();
+    return;
+  }
+  const area = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(620, area.width - 40);
+  openToolWindow('quick', 'Contrôle rapide', { quick: '1' }, {
+    width,
+    height: 260,
+    minWidth: 420,
+    minHeight: 160,
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: area.y + 12,
+    frame: false,
+    alwaysOnTop: true,
+    skipTaskbar: false,
+  });
+  quickBar()?.on('closed', () => quickRunning(false));
+}
 
 interface WindowState {
   width: number;
@@ -203,7 +261,7 @@ const toolWindows = new Map<string, BrowserWindow>();
  * Fenêtre d'outil (`key`) : l'interface seule, sans barre latérale ni conversation, chargée avec `query`.
  * Outils dédiés (?tool=…) et vue des sous-agents d'une conversation (?swarm=…).
  */
-function openToolWindow(tool: string, title: string, query: Record<string, string> = { tool }): void {
+function openToolWindow(tool: string, title: string, query: Record<string, string> = { tool }, extra: Electron.BrowserWindowConstructorOptions = {}): void {
   const existing = toolWindows.get(tool);
   if (existing && !existing.isDestroyed()) {
     if (existing.isMinimized()) existing.restore();
@@ -229,7 +287,9 @@ function openToolWindow(tool: string, title: string, query: Record<string, strin
       webSecurity: true,
       spellcheck: true,
     },
+    ...extra,
   });
+  if (extra.alwaysOnTop) win.setAlwaysOnTop(true, 'floating');
   toolWindows.set(tool, win);
   win.on('closed', () => toolWindows.delete(tool));
   win.once('ready-to-show', () => win.show());
@@ -258,6 +318,23 @@ function registerIpc(): void {
     if (!fromOurWindow(event) || typeof conversationId !== 'number' || !Number.isSafeInteger(conversationId) || conversationId <= 0) return false;
     openToolWindow(`swarm-${conversationId}`, typeof title === 'string' ? title.slice(0, 80) : 'Sous-agents', { swarm: String(conversationId) });
     return true;
+  });
+  ipcMain.handle('host:openQuickControl', (event) => {
+    if (!fromOurWindow(event)) return false;
+    openQuickBar();
+    return true;
+  });
+  ipcMain.handle('host:showMain', (event) => {
+    if (!fromOurWindow(event) || !mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+  ipcMain.handle('host:resizeQuickBar', (event, height: unknown) => {
+    const bar = quickBar();
+    if (!fromOurWindow(event) || !bar || typeof height !== 'number' || !Number.isFinite(height)) return;
+    const [w] = bar.getSize();
+    bar.setSize(w!, Math.round(Math.min(640, Math.max(160, height))));
   });
   ipcMain.handle('host:openInMain', (event, conversationId: unknown) => {
     if (!fromOurWindow(event) || typeof conversationId !== 'number' || !Number.isSafeInteger(conversationId) || !mainWindow || mainWindow.isDestroyed()) return false;
@@ -455,5 +532,8 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     media.dispose();
     engine.stop();
   });
-  app.on('will-quit', () => runPendingUpdate(portableExeDir()));
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+    runPendingUpdate(portableExeDir());
+  });
 }

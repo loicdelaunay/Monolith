@@ -55,6 +55,7 @@ public class MhUnsupported : Exception {
 public static class MhUia {
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
 
@@ -103,6 +104,7 @@ public static class MhUia {
   public static ArrayList Windows() {
     ArrayList list = new ArrayList();
     UIA.IUIAutomationElementArray arr = TopLevel();
+    IntPtr fg = GetForegroundWindow();
     for (int i = 0; i < arr.Length; i++) {
       UIA.IUIAutomationElement w = arr.GetElement(i);
       try {
@@ -120,6 +122,7 @@ public static class MhUia {
         h["pid"] = pid;
         h["class"] = cls ?? "";
         h["bounds"] = Rect(w);
+        h["foreground"] = w.CurrentNativeWindowHandle == fg;
         list.Add(h);
       } catch (COMException) { }
     }

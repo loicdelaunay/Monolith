@@ -1,5 +1,5 @@
 import { computed, reactive, shallowRef, triggerRef, type ShallowRef } from 'vue';
-import type { AppInfo, Compaction, Conversation, FileProposal, LoopReport, PermissionRequest, MessageTemplate, QueuedInput, GenerationState, Id, Message, MessageAuthor, MessageDelta, Project, Provider, ProviderPreset, ServerStatus, Settings, UpdateState, ConversationAttention } from '@monolith/contracts';
+import type { AppInfo, Compaction, Conversation, FileProposal, LoopReport, PermissionRequest, MessageTemplate, QueuedInput, GenerationState, Id, Message, MessageAuthor, MessageDelta, Project, Provider, ProviderPreset, ServerStatus, Settings, UpdateState, ConversationAttention, QuickControlStatus } from '@monolith/contracts';
 import { api, host } from '../api.ts';
 import type { RendererInfo } from '../../../shared/bridge.ts';
 
@@ -37,6 +37,8 @@ export const store = reactive({
   proposals: new Map<Id, FileProposal[]>(),
   /** Connexion au serveur Monolith (configuration imposée, espace, propositions de partage). */
   server: null as ServerStatus | null,
+  /** Contrôle rapide : disponible (bouton de la barre latérale) et demande en cours. */
+  quick: null as QuickControlStatus | null,
   /**
    * Conversations terminées pendant qu'on ne les regardait pas (identifiant → heure de fin), jusqu'à
    * leur ouverture : alimente la carte « À reprendre » de la barre latérale. Gardé d'un lancement à l'autre.
@@ -414,6 +416,7 @@ function wireEvents(): void {
   api.on('log.error', (e) => store.engineErrors.push(e));
   api.on('updates.changed', (state) => (store.update = state));
   api.on('server.changed', (status) => (store.server = status));
+  api.on('quick.changed', (status) => (store.quick = status));
   api.on('permission.requested', (r) => store.permissionRequests.push(r));
   api.on('permission.resolved', ({ requestId }) => {
     store.permissionRequests = store.permissionRequests.filter((r) => r.requestId !== requestId);
@@ -454,6 +457,7 @@ export async function reloadAll(): Promise<void> {
   store.permissionRequests = await api.call('permissions.pending');
   store.update = await api.call('updates.status').catch(() => null);
   store.server = await api.call('server.status').catch(() => null);
+  store.quick = await api.call('quick.status').catch(() => null);
   Object.assign(store, { info, settings, projects, providers, presets, templates });
   store.conversations = new Map(conversations.map((c) => [c.id, c]));
   store.generations = new Map(active.map((g) => [g.conversationId, g]));

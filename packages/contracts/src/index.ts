@@ -3,6 +3,7 @@ export * from './tools.ts';
 export * from './settings.ts';
 export * from './theme.ts';
 export * from './decision.ts';
+export * from './quick.ts';
 export * from './errors.ts';
 export * from './api.ts';
 export * from './platform.ts';

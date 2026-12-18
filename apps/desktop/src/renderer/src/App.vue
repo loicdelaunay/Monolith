@@ -23,6 +23,7 @@ import { uiState, type SettingsSectionId } from './ui-state.ts';
 import TitleBar from './components/TitleBar.vue';
 import Sidebar from './components/Sidebar.vue';
 import ChatView from './components/ChatView.vue';
+import QuickControlBar from './components/QuickControlBar.vue';
 import SettingsDialog from './components/settings/SettingsDialog.vue';
 import ChangelogDialog from './components/ChangelogDialog.vue';
 import ProjectDialog from './components/ProjectDialog.vue';
@@ -71,6 +72,8 @@ watch(
   { immediate: true },
 );
 watch(() => brand.value.name, (name) => (document.title = name), { immediate: true });
+/** Barre flottante du Contrôle rapide (?quick=1). */
+const quickWindow = new URLSearchParams(location.search).get('quick') === '1';
 /** Fenêtre de la vue des sous-agents d'une conversation (?swarm=…) : le graphe seul. */
 const swarmWindow = (() => {
   const id = Number(new URLSearchParams(location.search).get('swarm'));
@@ -191,6 +194,9 @@ onBeforeUnmount(() => {
     <div v-else-if="toolWindow" class="mh-tool-window">
       <StudioDialog />
     </div>
+    <div v-else-if="quickWindow" class="mh-tool-window">
+      <QuickControlBar />
+    </div>
     <div v-else-if="swarmWindow !== null" class="mh-tool-window">
       <SubagentGraph :root-id="swarmWindow" mode="window" />
     </div>
@@ -206,7 +212,7 @@ onBeforeUnmount(() => {
     <PermissionDialog v-if="store.ready" />
     <LoopDialog v-if="store.ready" />
     <Toast position="bottom-right" />
-    <ServerNotices v-if="store.ready && !toolWindow && swarmWindow === null" />
+    <ServerNotices v-if="store.ready && !toolWindow && !quickWindow && swarmWindow === null" />
     <ConfirmDialog />
     <FirstUseDialog />
     <FileContextMenu />

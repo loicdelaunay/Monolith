@@ -366,6 +366,12 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
         </button>
         <button type="button" class="mh-icon-btn search-btn" :aria-label="t('common.search')" v-tooltip.bottom="`${t('common.search')} (Ctrl+K)`" @click="openSearch"><i class="pi pi-search" /></button>
       </div>
+      <!-- Contrôle rapide : visible quand le modèle de décision est prêt (Windows). -->
+      <button v-if="!searchOpen && store.quick?.available" type="button" class="quick-btn" :class="{ live: store.quick.state?.running }" @click="host.openQuickControl()">
+        <i class="pi pi-bolt" />
+        <span>{{ t('quick.title') }}</span>
+        <span v-if="store.quick.state?.running" class="quick-live">{{ t('quick.running') }}</span>
+      </button>
       <div v-else class="top-row">
         <IconField class="search">
           <InputIcon class="pi pi-search" />
@@ -572,6 +578,35 @@ const projectTitle = (id: Id | null) => (id === null ? t('sidebar.personal') : (
 }
 .top {
   padding: 10px 10px 6px;
+}
+.quick-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px dashed color-mix(in srgb, var(--mh-accent) 45%, var(--mh-border));
+  border-radius: var(--mh-radius-sm);
+  background: transparent;
+  color: var(--mh-text);
+  font: inherit;
+  cursor: pointer;
+}
+.quick-btn:hover {
+  background: var(--mh-hover);
+}
+.quick-btn .pi {
+  color: var(--mh-accent);
+}
+.quick-btn.live {
+  border-style: solid;
+  border-color: var(--mh-accent);
+}
+.quick-live {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--mh-accent);
 }
 .top-row {
   display: flex;

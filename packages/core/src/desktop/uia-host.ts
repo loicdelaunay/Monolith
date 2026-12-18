@@ -11,6 +11,8 @@ export interface DesktopWindow {
   pid: number;
   class: string;
   bounds: [number, number, number, number] | null;
+  /** Fenêtre au premier plan (Contrôle rapide). */
+  foreground?: boolean;
 }
 
 export interface UiNode {

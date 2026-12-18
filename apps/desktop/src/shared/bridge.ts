@@ -64,6 +64,12 @@ export interface HostApi {
   openToolWindow(tool: string, title: string): Promise<boolean>;
   /** Ouvre (ou ramène au premier plan) la vue des sous-agents d'une conversation dans sa propre fenêtre. */
   openSwarmWindow(conversationId: number, title: string): Promise<boolean>;
+  /** Contrôle rapide : barre flottante en haut de l'écran. */
+  openQuickControl(): Promise<boolean>;
+  showMainWindow(): Promise<void>;
+  resizeQuickBar(height: number): Promise<void>;
+  /** Échap pressé deux fois pendant une demande du Contrôle rapide. */
+  onQuickStop(listener: () => void): () => void;
   /** Depuis une fenêtre d'outil : ouvre une conversation dans la fenêtre principale et la ramène au premier plan. */
   openInMain(conversationId: number): Promise<boolean>;
   /** Fenêtre principale : conversation à ouvrir, demandée depuis une fenêtre d'outil. */
