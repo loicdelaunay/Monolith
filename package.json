@@ -31,12 +31,15 @@
     "mock": "node scripts/mock-provider.mjs",
     "demo:seed": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/seed-demo.ts .data/demo",
     "quality": "node scripts/quality-check.mjs",
-    "perf": "node scripts/perf-check.mjs"
+    "check:app": "node scripts/app-check.mjs",
+    "perf": "node scripts/perf-check.mjs",
+    "perf:engine": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/perf-engine.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
     "axe-core": "4.14.0",
     "esbuild": "0.28.2",
+    "playwright-core": "1.63.0",
     "typescript": "6.0.3",
     "vitest": "5.0.5"
   }

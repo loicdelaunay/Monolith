@@ -1,7 +1,7 @@
 import { computed, reactive, shallowRef, triggerRef, type ShallowRef } from 'vue';
 import type { AppInfo, Compaction, Conversation, FileProposal, LoopReport, PermissionRequest, MessageTemplate, QueuedInput, GenerationState, Id, Message, MessageAuthor, MessageDelta, Project, Provider, ProviderPreset, ServerStatus, Settings, UpdateState, ConversationAttention, QuickControlStatus } from '@monolith/contracts';
 import { api, host } from '../api.ts';
-import type { RendererInfo } from '../../../shared/bridge.ts';
+import type { EngineProblem, RendererInfo } from '../../../shared/bridge.ts';
 
 /**
  * État de l'interface : un cache d'affichage alimenté par les événements du moteur.
@@ -13,7 +13,7 @@ export const store = reactive({
   ready: false,
   fatal: null as string | null,
   /** Moteur arrêté et plus relancé automatiquement (code de sortie) : affiché avec un bouton de relance. */
-  engineFailed: null as { code: number | null } | null,
+  engineProblem: null as EngineProblem | null,
   info: null as AppInfo | null,
   renderer: null as RendererInfo | null,
   settings: null as Settings | null,
@@ -472,16 +472,16 @@ export async function reloadAll(): Promise<void> {
 
 export async function initStore(): Promise<void> {
   wireEvents();
-  host.onEngineFailed((code) => (store.engineFailed = { code }));
+  host.onEngineProblem((problem) => (store.engineProblem = problem));
   // Moteur relancé après un arrêt inattendu : on relit tout depuis la base.
   host.onEngineRestarted(() => {
-    store.engineFailed = null;
+    store.engineProblem = null;
     void reloadAll();
   });
   // Conversation demandée depuis une fenêtre d'outil (vue des sous-agents détachée).
   host.onOpenConversation((id) => void openConversation(id));
   store.renderer = await host.info();
-  store.engineFailed = store.renderer?.engineFailed ?? null;
+  store.engineProblem = store.renderer?.engineProblem ?? null;
   await reloadAll();
   store.ready = true;
 }

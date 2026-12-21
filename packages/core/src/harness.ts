@@ -53,7 +53,7 @@ import { SandboxService } from './orchestration/sandbox.ts';
 import { StudioService } from './services/studio.ts';
 import { AssetService } from './services/assets.ts';
 import { studioTools } from './tools/studio.ts';
-import { applyPendingRestore, BackupService, DashboardService, MaintenanceService, NotificationService } from './services/ops.ts';
+import { applyPendingRestore, isUnreadableDatabase, newestReadableBackup, BackupService, DashboardService, MaintenanceService, NotificationService } from './services/ops.ts';
 import { SchedulerService } from './services/scheduler.ts';
 import { LocalModelService } from './local/service.ts';
 import { LocalAdapter } from './providers/local.ts';
@@ -187,7 +187,7 @@ export class Harness {
 
     // Restauration demandée lors de la session précédente : appliquée avant l'ouverture de la base.
     const restored = applyPendingRestore(this.layout.database, this.layout.backups);
-    this.db = Database.open({ path: this.layout.database, backupDir: this.layout.backups, logger: this.logger });
+    this.db = this.openDatabase();
     if (restored) this.logger.info('app', 'Sauvegarde restaurée', { name: restored });
     this.secrets = new SecretStore({
       db: this.db,
@@ -233,7 +233,7 @@ export class Harness {
     // Base, clés et journaux de l'application : jamais accessibles aux outils, même dans une racine.
     this.resources = new ResourceService(this.db, this.projects, this.layout.conversations, [this.layout.keys, this.layout.database, `${this.layout.database}-wal`, `${this.layout.database}-shm`, this.layout.logs, this.layout.backups]);
     this.resources.attachmentPaths = (conversationId, projectId) => {
-      const refs = [...(projectId !== null ? this.projects.get(projectId).attachments : []), ...this.messages.list(conversationId).flatMap((m) => m.parts.flatMap((p) => (p.type === 'attachment' ? [p.attachment] : [])))];
+      const refs = [...(projectId !== null ? this.projects.get(projectId).attachments : []), ...this.messages.attachmentRefs(conversationId)];
       const paths = new Set<string>();
       for (const r of refs) {
         if (r.kind === 'image') continue;
@@ -393,7 +393,7 @@ export class Harness {
         if (!this.hostBridge) throw new HarnessError('unavailable', 'Installation possible seulement depuis l’interface de bureau.');
         await this.hostBridge.request('app.installUpdate', { ...job });
       },
-      backup: () => void this.backups.create(),
+      backup: async () => void (await this.backups.create()),
       notify: (title, body) => void this.notifications.add('info', title, body),
       ...(options.updates?.apiBase ? { apiBase: options.updates.apiBase } : {}),
       ...(options.updates?.downloadBase ? { downloadBase: options.updates.downloadBase } : {}),
@@ -421,6 +421,10 @@ export class Harness {
         } catch (e) {
           this.logger.warn('maintenance', 'Maintenance en échec', { error: (e as Error).message });
         }
+        void this.backups.runDaily(this.settings.get().maintenance.dailyBackups).then(
+          (b) => b && this.logger.info('maintenance', 'Sauvegarde quotidienne', { name: b.name, size: b.size }),
+          (e: Error) => this.logger.warn('maintenance', 'Sauvegarde quotidienne en échec', { error: e.message }),
+        );
       };
       const first = setTimeout(runMaintenance, 60_000);
       first.unref?.();
@@ -459,6 +463,18 @@ export class Harness {
       this.db.run("UPDATE usage SET status = 'incomplete' WHERE finished_at IS NULL AND status = 'incomplete'");
     }
     this.handlers = this.createHandlers();
+  }
+
+  /** Base illisible : l'erreur indique la dernière sauvegarde utilisable, que l'application propose de restaurer. */
+  private openDatabase(): Database {
+    try {
+      return Database.open({ path: this.layout.database, backupDir: this.layout.backups, logger: this.logger });
+    } catch (error) {
+      this.logger.error('storage', 'Ouverture de la base impossible', error);
+      if (!isUnreadableDatabase(error)) throw error;
+      const backup = newestReadableBackup(this.layout.backups);
+      throw new HarnessError('storage', `La base de données est illisible (${(error as Error).message}).`, { unreadable: true, backup: backup ? { name: backup.name, createdAt: backup.createdAt } : null, backupDir: this.layout.backups });
+    }
   }
 
   async call<M extends HarnessMethod>(method: M, ...args: ParamsOf<M> extends void ? [] : [ParamsOf<M>]): Promise<ResultOf<M>> {
@@ -519,6 +535,7 @@ export class Harness {
     this.updates.dispose();
     this.localAi.dispose();
     this.server.dispose();
+    await this.backups.dispose();
     this.db.close();
     this.logger.info('app', 'Moteur arrêté');
   }
@@ -599,7 +616,7 @@ export class Harness {
     if (!action) throw new HarnessError('not_found', 'Action introuvable');
     if (action.triggered) throw new HarnessError('conflict', 'Cette action a déjà été déclenchée');
     action.triggered = true;
-    this.messages.saveParts(messageId, message.parts);
+    this.messages.replaceParts(messageId, message.parts);
     this.events.emit('message.updated', { message: this.messages.get(messageId) });
 
     const source = this.conversations.get(conversationId);

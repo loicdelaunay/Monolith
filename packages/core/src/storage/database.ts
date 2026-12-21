@@ -48,7 +48,13 @@ export class Database {
     const migrations = options.migrations ?? MIGRATIONS;
     const fresh = !existsSync(options.path);
     const db = new DatabaseSync(options.path, { enableForeignKeyConstraints: true });
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+    try {
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+    } catch (error) {
+      // Fichier illisible ou verrouillé : libéré pour pouvoir être restauré.
+      db.close();
+      throw error;
+    }
     db.exec(`CREATE TABLE IF NOT EXISTS _migrations (
       version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)`);
 

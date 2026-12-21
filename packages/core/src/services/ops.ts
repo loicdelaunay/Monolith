@@ -1,4 +1,6 @@
 import { copyFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { statfs } from 'node:fs/promises';
+import { backup as sqliteBackup, DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { HarnessError, type BackupInfo, type DashboardBucket, type DashboardData, type DashboardQuery, type Id, type MaintenanceReport, type NotificationItem, type Settings } from '@monolith/contracts';
 import type { Database } from '../storage/database.ts';
@@ -11,7 +13,10 @@ import { now } from '../util.ts';
 // ---------------------------------------------------------------------------
 
 export const RESTORE_MARKER = 'restore-pending.json';
-const BACKUP_NAME = /^monolith-(manual|v\d+)-[\w.-]+\.sqlite$/;
+const BACKUP_NAME = /^monolith-(manual|auto|v\d+)-[\w.-]+\.sqlite$/;
+const stamp = () => now().replace(/[:.]/g, '-');
+/** Une sauvegarde par jour, même si l'application n'est pas ouverte à la même heure. */
+const DAILY_MS = 20 * 3_600_000;
 
 /** Applique une restauration demandée avant l'ouverture de la base (copie de sécurité de la base actuelle). */
 export function applyPendingRestore(dbPath: string, backupDir: string): string | null {
@@ -21,7 +26,9 @@ export function applyPendingRestore(dbPath: string, backupDir: string): string |
     const { name } = JSON.parse(readFileSync(marker, 'utf8')) as { name: string };
     const source = join(backupDir, name);
     if (!BACKUP_NAME.test(name) || !existsSync(source)) return null;
-    if (existsSync(dbPath)) copyFileSync(dbPath, join(backupDir, `monolith-manual-avant-restauration-${now().replace(/[:.]/g, '-')}.sqlite`));
+    // Base actuelle gardée de côté, avec son journal (-wal) : après un plantage, il contient les dernières écritures.
+    const kept = join(backupDir, `monolith-manual-avant-restauration-${stamp()}.sqlite`);
+    for (const ext of ['', '-wal']) if (existsSync(`${dbPath}${ext}`)) copyFileSync(`${dbPath}${ext}`, `${kept}${ext}`);
     for (const ext of ['-wal', '-shm']) rmSync(`${dbPath}${ext}`, { force: true });
     copyFileSync(source, `${dbPath}.restore`);
     renameSync(`${dbPath}.restore`, dbPath);
@@ -31,29 +38,112 @@ export function applyPendingRestore(dbPath: string, backupDir: string): string |
   }
 }
 
+/** Fichier de base illisible (« file is not a database », « database disk image is malformed »). */
+export function isUnreadableDatabase(error: unknown): boolean {
+  const e = error as { errcode?: number; message?: string } | null;
+  // SQLITE_CORRUPT (11) et SQLITE_NOTADB (26), codes étendus compris.
+  return [11, 26].includes((e?.errcode ?? 0) & 0xff) || /file is not a database|disk image is malformed/i.test(e?.message ?? '');
+}
+
+/** Sauvegarde la plus récente qui s'ouvre réellement (une copie d'une base abîmée ne sert à rien). */
+export function newestReadableBackup(dir: string): BackupInfo | null {
+  for (const b of listBackups(dir)) {
+    try {
+      const db = new DatabaseSync(join(dir, b.name), { readOnly: true });
+      try {
+        if (!(db.prepare('SELECT COUNT(*) AS n FROM _migrations').get() as { n: number }).n) continue;
+        db.prepare('SELECT COUNT(*) FROM conversations').get();
+        return b;
+      } finally {
+        db.close();
+      }
+    } catch {
+      /* sauvegarde illisible : la précédente */
+    }
+  }
+  return null;
+}
+
+function listBackups(dir: string): BackupInfo[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => BACKUP_NAME.test(f))
+    .map((name) => {
+      const st = statSync(join(dir, name));
+      const kind = name.startsWith('monolith-manual') ? ('manual' as const) : name.startsWith('monolith-auto') ? ('auto' as const) : ('migration' as const);
+      return { name, size: st.size, createdAt: st.mtime.toISOString(), kind };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 export class BackupService {
+  private daily: Promise<BackupInfo | null> | null = null;
+  private stopping = false;
+
   constructor(
     private readonly db: Database,
     private readonly dir: string,
   ) {}
 
   list(): BackupInfo[] {
-    if (!existsSync(this.dir)) return [];
-    return readdirSync(this.dir)
-      .filter((f) => BACKUP_NAME.test(f))
-      .map((name) => {
-        const st = statSync(join(this.dir, name));
-        return { name, size: st.size, createdAt: st.mtime.toISOString(), kind: name.startsWith('monolith-manual') ? ('manual' as const) : ('migration' as const) };
-      })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return listBackups(this.dir);
   }
 
-  /** Copie cohérente de la base (VACUUM INTO), sans interrompre l'application. */
-  create(): BackupInfo {
+  /**
+   * Sauvegarde quotidienne, `keep` conservées (0 : aucune). Copiée par petits lots hors du thread du
+   * moteur, qui continue de répondre même avec une base volumineuse. Null si elle n'était pas due.
+   */
+  runDaily(keep: number): Promise<BackupInfo | null> {
+    if (keep <= 0 || this.stopping || this.db.info.readOnly) return Promise.resolve(null);
+    this.daily ??= this.copyDaily(keep).finally(() => (this.daily = null));
+    return this.daily;
+  }
+
+  private async copyDaily(keep: number): Promise<BackupInfo | null> {
+    const autos = () => this.list().filter((b) => b.kind === 'auto');
+    const last = autos()[0];
+    if (last && Date.now() - Date.parse(last.createdAt) < DAILY_MS) return null;
+    // Copies interrompues par une fermeture.
+    for (const f of readdirSync(this.dir)) if (/^monolith-auto-.*\.partial(-journal|-wal|-shm)?$/.test(f)) rmSync(join(this.dir, f), { force: true });
+    const backup = await this.copy(`monolith-auto-${stamp()}.sqlite`);
+    if (backup) for (const old of autos().slice(keep)) rmSync(join(this.dir, old.name), { force: true });
+    return backup;
+  }
+
+  /** Copie cohérente de la base, par petits lots, sans interrompre l'application. Null si le moteur s'arrête pendant la copie. */
+  private async copy(name: string): Promise<BackupInfo | null> {
+    const size = this.db.get<{ n: number }>('SELECT page_count * page_size AS n FROM pragma_page_count(), pragma_page_size()')!.n;
+    const disk = await statfs(this.dir);
+    if (disk.bavail * disk.bsize < size * 2) throw new HarnessError('storage', 'Espace disque insuffisant pour la sauvegarde');
+    const partial = join(this.dir, `${name}.partial`);
+    try {
+      await sqliteBackup(this.db.db, partial, {
+        rate: 256,
+        progress: () => {
+          if (this.stopping) throw new Error('Moteur en cours d’arrêt');
+        },
+      });
+      renameSync(partial, join(this.dir, name));
+    } catch (e) {
+      rmSync(partial, { force: true });
+      if (this.stopping) return null;
+      throw e;
+    }
+    return this.list().find((b) => b.name === name) ?? null;
+  }
+
+  /** Fermeture : la copie en cours est abandonnée avant de fermer la base. */
+  async dispose(): Promise<void> {
+    this.stopping = true;
+    await this.daily?.catch(() => undefined);
+  }
+
+  /** Sauvegarde demandée par l'utilisateur, ou avant l'installation d'une mise à jour. */
+  async create(): Promise<BackupInfo> {
     if (this.db.info.readOnly) throw new HarnessError('unavailable', 'Base en lecture seule');
-    const name = `monolith-manual-${now().replace(/[:.]/g, '-')}.sqlite`;
-    this.db.db.prepare('VACUUM INTO ?').run(join(this.dir, name));
-    return this.list().find((b) => b.name === name)!;
+    const backup = await this.copy(`monolith-manual-${stamp()}.sqlite`);
+    if (!backup) throw new HarnessError('cancelled', 'Sauvegarde interrompue par l’arrêt du moteur');
+    return backup;
   }
 
   path(name: string): string {
@@ -251,6 +341,7 @@ export class MaintenanceService {
       for (const m of json.matchAll(/"attachment(?:Id)?"\s*:\s*\{[^}]*?"id"\s*:\s*(\d+)|"attachmentId"\s*:\s*(\d+)|"id"\s*:\s*(\d+)\s*,\s*"name"/g)) used.add(Number(m[1] ?? m[2] ?? m[3]));
     };
     for (const r of this.deps.db.all<{ parts_json: string }>('SELECT parts_json FROM messages')) scan(r.parts_json);
+    for (const r of this.deps.db.all<{ part_json: string }>('SELECT part_json FROM message_live_parts')) scan(r.part_json);
     for (const r of this.deps.db.all<{ draft_attachments_json: string }>('SELECT draft_attachments_json FROM conversations')) scan(r.draft_attachments_json);
     for (const r of this.deps.db.all<{ attachments_json: string }>('SELECT attachments_json FROM queued_inputs')) scan(r.attachments_json);
     for (const r of this.deps.db.all<{ attachment_id: number }>('SELECT attachment_id FROM project_attachments')) used.add(r.attachment_id);

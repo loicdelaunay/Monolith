@@ -62,7 +62,7 @@ export interface UpdateServiceOptions {
   installable: { ok: boolean; reason: string | null };
   /** Installation confiée à l'hôte (processus détaché, fermeture de l'application). */
   install: (job: UpdateJob) => Promise<void>;
-  backup: () => void;
+  backup: () => void | Promise<void>;
   notify: (title: string, body: string) => void;
   repository?: string;
   apiBase?: string;
@@ -260,7 +260,7 @@ export class UpdateService {
       this.set({ status: 'error', error: 'Paquet téléchargé modifié ou absent : téléchargez-le de nouveau.' });
       throw new HarnessError('invalid_argument', 'Paquet téléchargé modifié ou absent.');
     }
-    this.o.backup();
+    await this.o.backup();
     const script = join(this.o.dir, 'apply-update.ps1');
     // BOM : Windows PowerShell 5.1 lit sinon le script en ANSI.
     writeFileSync(script, `﻿${UPDATER_SCRIPT}`, 'utf8');

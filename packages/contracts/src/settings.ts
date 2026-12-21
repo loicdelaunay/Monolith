@@ -238,6 +238,8 @@ export interface Settings {
     autoDeleteArchivedDays: number;
     /** Supprimer les pièces jointes qui ne sont plus référencées. */
     cleanAttachments: boolean;
+    /** Sauvegardes quotidiennes de la base conservées (0 : désactivées). */
+    dailyBackups: number;
   };
   studio: {
     /** Connexion et modèle des outils dédiés (null : modèle par défaut du chat). */
@@ -503,6 +505,7 @@ export const DEFAULT_SETTINGS: Settings = {
     autoArchiveDays: 0,
     autoDeleteArchivedDays: 0,
     cleanAttachments: true,
+    dailyBackups: 3,
   },
   studio: {
     providerId: null,
@@ -617,6 +620,7 @@ export const SETTINGS_BOUNDS = {
   'local.threads': [0, 256],
   'local.idleUnloadMin': [0, 1440],
   'maintenance.autoDeleteArchivedDays': [0, 3650],
+  'maintenance.dailyBackups': [0, 30],
   'subagents.maxDepth': [1, 3],
   'subagents.maxParallel': [1, 8],
   'subagents.maxRounds': [1, 200],

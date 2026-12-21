@@ -26,6 +26,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Application réelle : ouverture, message, outil d'agent, puis pannes provoquées du moteur.
+      - name: Application (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run check:app
+      - name: Application (Windows)
+        if: runner.os == 'Windows'
+        run: npm run check:app
+      - name: Captures de l'application en échec
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-check-${{ matrix.os }}
+          path: artifacts/app-check
+          if-no-files-found: ignore
       # Exécutable autonome du serveur (Node SEA) : construit et lancé (--version) sur Windows et Linux.
       - run: npm run sea -w @monolith/server -- --no-build
       - run: npm run licenses

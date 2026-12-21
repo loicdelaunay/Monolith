@@ -183,6 +183,11 @@ const date = (iso: string) => new Date(iso).toLocaleString(locale.value, { dateS
     </tbody>
   </table>
 
+  <div class="mh-field daily">
+    <label for="mt-bak">{{ t('settings.advancedSettings.dailyBackups') }}</label>
+    <InputNumber input-id="mt-bak" v-model="draft.maintenance.dailyBackups" :min="0" :max="30" :allow-empty="false" />
+  </div>
+
   <h3 class="mh-section-title">{{ t('settings.advancedSettings.maintenance') }}</h3>
   <div class="mh-row wrap">
     <div class="mh-field">

@@ -1,10 +1,11 @@
 // Processus moteur (Electron utilityProcess). Exécute @monolith/core hors du processus
 // principal et hors du thread d'interface ; chaque fenêtre lui parle par un MessagePort dédié.
+import { HarnessError } from '@monolith/contracts';
 import { Harness, serveRpc, type HostBridge, type RpcMessage } from '@monolith/core';
 import changelog from '../../../../CHANGELOG.md?raw';
 
 interface ParentMessage {
-  type: 'connect' | 'shutdown' | 'host-response';
+  type: 'connect' | 'shutdown' | 'host-response' | 'ping';
   id?: number;
   result?: unknown;
   error?: string;
@@ -44,7 +45,8 @@ let harness: Harness;
 try {
   harness = new Harness({ host: 'desktop', data: { explicit, exeDir }, changelog, logToConsole: process.env.MONOLITH_DEV === '1', hostBridge, updates: { autoCheck: process.env.MONOLITH_UPDATES_AUTO === '1' } });
 } catch (error) {
-  parent.postMessage({ type: 'fatal', message: error instanceof Error ? error.message : String(error) });
+  const details = error instanceof HarnessError && error.details?.unreadable ? error.details : null;
+  parent.postMessage({ type: 'fatal', message: error instanceof Error ? error.message : String(error), backup: details?.backup ?? null, backupDir: details?.backupDir ?? null });
   process.exit(1);
 }
 
@@ -84,7 +86,10 @@ harness.events.on('settings.changed', (s) => {
 });
 
 parent.on('message', (event: { data: ParentMessage; ports: Electron.MessagePortMain[] }) => {
-  if (event.data?.type === 'connect' && event.ports[0]) {
+  // Signe de vie demandé par le processus principal : sans réponse, le moteur est bloqué.
+  if (event.data?.type === 'ping') {
+    parent.postMessage({ type: 'pong' });
+  } else if (event.data?.type === 'connect' && event.ports[0]) {
     const port = event.ports[0];
     let closeListener: (() => void) | null = null;
     serveRpc(harness, {

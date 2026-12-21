@@ -513,6 +513,20 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX conversations_side_of ON conversations(side_of);
     `,
   },
+  {
+    version: 17,
+    name: 'message-live-parts',
+    sql: /* sql */ `
+      -- Réponse en cours : un enregistrement par élément (texte, réflexion, appel d'outil). Seul l'élément
+      -- modifié est réécrit ; parts_json n'est écrit qu'une fois, à la fin de la réponse.
+      CREATE TABLE message_live_parts (
+        message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        idx INTEGER NOT NULL,
+        part_json TEXT NOT NULL,
+        PRIMARY KEY (message_id, idx)
+      );
+    `,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

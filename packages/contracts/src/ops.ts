@@ -6,8 +6,8 @@ export interface BackupInfo {
   name: string;
   size: number;
   createdAt: string;
-  /** manuelle, ou automatique avant une migration du schéma. */
-  kind: 'manual' | 'migration';
+  /** manuelle, automatique (une fois par jour), ou avant une migration du schéma. */
+  kind: 'manual' | 'auto' | 'migration';
 }
 
 // ---------- Tableau de bord ----------

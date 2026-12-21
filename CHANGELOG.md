@@ -2,6 +2,20 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
+## Non publié
+
+- **Un moteur en panne ne laisse plus l'application muette.** Trois cas sont maintenant affichés, avec un bouton pour relancer :
+  - moteur bloqué : il tourne mais ne répond plus depuis une quinzaine de secondes (le message disparaît s'il répond de nouveau) ;
+  - relance impossible après un arrêt : la cause est indiquée ;
+  - arrêts répétés, comme avant.
+- **Base de données illisible** : Monolith propose de restaurer la dernière sauvegarde qui s'ouvre réellement, au démarrage comme en cours d'utilisation. Le fichier abîmé est conservé.
+- **Sauvegarde quotidienne de la base** : trois conservées par défaut (Réglages › Avancé, 0 pour désactiver). La copie se fait par petits lots, sans interrompre l'application ; les sauvegardes manuelles aussi.
+- **Longues réponses d'agent beaucoup plus légères** : chaque outil n'enregistre que lui-même, au lieu de réécrire toute la réponse trois fois. Mesuré sur 6 agents de 60 outils : 0,1 s d'enregistrement au lieu de 6,6 s, pire blocage du moteur 50 ms au lieu de 271 ms. Un agent relisait aussi toute la conversation à chaque outil pour retrouver les pièces jointes : corrigé.
+- **Recherche dans les fichiers** (`grep_files`, `glob_files`, `list_files`, recherche du panneau Fichiers, inventaire du RAG) : exécutée dans un thread séparé. Une expression régulière explosive est arrêtée après 30 secondes au lieu de bloquer toute l'application. L'indexation du RAG laisse aussi le moteur répondre.
+- Correction : un message envoyé pendant la relance du moteur était perdu et le texte tapé effacé. Il part maintenant dès que le moteur est revenu ; un envoi interrompu garde son texte.
+- Correction : `list_files` sans récursivité listait quand même les fichiers de tous les sous-dossiers.
+- La base passe au schéma 17 : une version plus ancienne de Monolith l'ouvrira en lecture seule (sauvegarde automatique avant la conversion).
+
 ## 3.0.0-alpha.52 — 2026-12-18
 
 - **Mises à jour annoncées au démarrage** : Monolith vérifie s'il existe une version plus récente 3 secondes après son lancement (au lieu de 15), puis selon l'intervalle réglé. Une notification en haut à droite l'annonce, une fois par version, avec « Mettre à jour » (ou « Ouvrir la page » quand la version ne s'installe pas d'elle-même) et « Plus tard ».

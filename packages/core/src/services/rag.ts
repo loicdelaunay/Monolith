@@ -9,7 +9,8 @@ import type { EventBus } from '../events.ts';
 import type { ProviderService } from './providers.ts';
 import type { HttpClient } from '../providers/http.ts';
 import { joinUrl } from '../providers/openai-compatible.ts';
-import { isBinary, walk } from '../tools/files.ts';
+import { isBinary } from '../tools/files.ts';
+import { walkFiles } from '../tools/file-search.ts';
 import { ftsQuery } from './memory.ts';
 import { now } from '../util.ts';
 
@@ -97,19 +98,26 @@ export class RagService {
     return source === 'local' ? this.localModel() : source === 'provider' ? r.embeddingModel : null;
   }
 
-  private files(root: string): string[] {
-    return walk(root, { max: MAX_FILES }).paths.filter((p) => !/(^|\/)(index\.ohm|package-lock\.json|.*\.min\.(js|css)|.*\.lock)$/.test(p));
+  private async files(root: string, signal?: AbortSignal): Promise<string[]> {
+    return (await walkFiles(root, { max: MAX_FILES, signal })).paths.filter((p) => !/(^|\/)(index\.ohm|package-lock\.json|.*\.min\.(js|css)|.*\.lock)$/.test(p));
   }
 
-  status(conversationId: Id, rawRoots: string[]): RagStatus {
+  async status(conversationId: Id, rawRoots: string[]): Promise<RagStatus> {
     const roots = rawRoots.map(canonical);
+    const files = new Map<string, string[]>();
+    for (const root of roots) if (this.db.get('SELECT 1 FROM rag_sources WHERE root = ? LIMIT 1', root)) files.set(root, await this.files(root));
+    return this.statusWith(conversationId, roots, files);
+  }
+
+  /** État de l'index ; fichiers périmés comptés seulement si l'inventaire du dossier est fourni. */
+  private statusWith(conversationId: Id, roots: string[], files: Map<string, string[]> | null): RagStatus {
     const rootsStatus: RagRootStatus[] = roots.map((root) => {
       const rows = this.db.all<SourceRow>('SELECT * FROM rag_sources WHERE root = ?', root);
       const chunks = this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM rag_chunks c JOIN rag_sources s ON s.id = c.source_id WHERE s.root = ?', root)!.n;
       let stale = 0;
-      if (rows.length) {
+      const current = files?.get(root);
+      if (rows.length && current) {
         const known = new Map(rows.map((r) => [r.path, r]));
-        const current = this.files(root);
         for (const rel of current) {
           const r = known.get(rel);
           if (!r) {
@@ -170,18 +178,26 @@ export class RagService {
     const controller = new AbortController();
     const state = { controller, progress: { done: 0, total: 0, file: null as string | null } };
     this.running.set(conversationId, state);
-    const emit = () => this.events.emit('rag.progress', { conversationId, status: this.status(conversationId, roots) });
+    const emit = () => this.events.emit('rag.progress', { conversationId, status: this.statusWith(conversationId, roots, null) });
     try {
       const chunkLines = this.settings().rag.chunkLines;
       const model = this.embeddingModel();
-      const work = roots.flatMap((root) => this.files(root).map((rel) => ({ root, rel })));
-      state.progress.total = work.length;
+      const work: { root: string; rel: string }[] = [];
       for (const root of roots) {
-        const present = new Set(this.files(root));
+        const files = await this.files(root, controller.signal);
+        for (const rel of files) work.push({ root, rel });
+        const present = new Set(files);
         for (const r of this.db.all<SourceRow>('SELECT * FROM rag_sources WHERE root = ?', root)) if (!present.has(r.path)) this.db.run('DELETE FROM rag_sources WHERE id = ?', r.id);
       }
+      state.progress.total = work.length;
       let lastEmit = 0;
+      let lastPause = performance.now();
       for (const { root, rel } of work) {
+        // Le moteur reste disponible pendant l'indexation (sans embeddings, rien d'autre ne rend la main).
+        if (performance.now() - lastPause > 15) {
+          await new Promise((r) => setImmediate(r));
+          lastPause = performance.now();
+        }
         if (controller.signal.aborted) throw new HarnessError('cancelled', 'Indexation annulée');
         state.progress.done++;
         state.progress.file = rel;

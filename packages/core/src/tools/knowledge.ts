@@ -39,7 +39,7 @@ export function ragTools(rag: () => RagService): ToolDefinition[] {
       effects: ['read'],
       target: () => ({ label: null, resources: [] }),
       async execute(_args, ctx) {
-        const s = rag().status(ctx.conversationId, ctx.scope.roots);
+        const s = await rag().status(ctx.conversationId, ctx.scope.roots);
         const lines = s.roots.map((r) => `${r.root} : ${r.files} fichier(s), ${r.chunks} fragment(s)${r.stale ? `, ${r.stale} modifié(s) depuis l’indexation` : ''}${r.embeddingModel ? `, embeddings ${r.embeddingModel}` : ', lexical'}${r.indexedAt ? `, indexé le ${r.indexedAt.slice(0, 16)}` : ', jamais indexé'}`);
         return { result: lines.join('\n') || 'Aucune ressource.' };
       },

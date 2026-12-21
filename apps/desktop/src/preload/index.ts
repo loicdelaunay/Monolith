@@ -1,23 +1,26 @@
 // Preload (sandboxé) : seul pont entre l'interface et le reste de l'application.
 // Expose un port vers le moteur et quelques appels hôte nommés ; rien d'autre.
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
-import type { HostApi, MonolithBridge } from '../shared/bridge.ts';
+import type { EngineProblem, HostApi, MonolithBridge } from '../shared/bridge.ts';
 
 let port: MessagePort | null = null;
 const queue: unknown[] = [];
 const listeners = new Set<(message: unknown) => void>();
 const restartListeners = new Set<() => void>();
-const failedListeners = new Set<(code: number | null) => void>();
-ipcRenderer.on('engine:failed', (_e, code: number | null) => {
-  for (const l of failedListeners) l(code);
+const lostListeners = new Set<() => void>();
+const problemListeners = new Set<(problem: EngineProblem | null) => void>();
+ipcRenderer.on('engine:problem', (_e, problem: EngineProblem | null) => {
+  for (const l of problemListeners) l(problem);
 });
 let connectedOnce = false;
 
 ipcRenderer.on('engine:port', (event) => {
   const next = event.ports[0];
   if (!next) return;
-  port?.close();
+  lose(port);
   port = next;
+  // Moteur arrêté : ses appels en cours échouent tout de suite ; les suivants attendent le nouveau moteur.
+  next.addEventListener('close', () => lose(next));
   port.onmessage = (e: MessageEvent) => {
     for (const l of listeners) l(e.data);
   };
@@ -26,6 +29,13 @@ ipcRenderer.on('engine:port', (event) => {
   if (connectedOnce) for (const l of restartListeners) l();
   connectedOnce = true;
 });
+function lose(old: MessagePort | null): void {
+  if (!old || port !== old) return;
+  port = null;
+  old.onmessage = null;
+  old.close();
+  for (const l of lostListeners) l();
+}
 ipcRenderer.send('engine:request-port');
 
 const host: HostApi = {
@@ -79,15 +89,19 @@ const host: HostApi = {
       return () => ipcRenderer.off('browser:state', l);
     },
   },
+  onEngineLost: (listener) => {
+    lostListeners.add(listener);
+    return () => lostListeners.delete(listener);
+  },
   onEngineRestarted: (listener) => {
     restartListeners.add(listener);
     return () => restartListeners.delete(listener);
   },
-  onEngineFailed: (listener) => {
-    failedListeners.add(listener);
-    return () => failedListeners.delete(listener);
+  onEngineProblem: (listener) => {
+    problemListeners.add(listener);
+    return () => problemListeners.delete(listener);
   },
-  restartEngine: () => ipcRenderer.invoke('engine:restart'),
+  restartEngine: (restoreBackup) => ipcRenderer.invoke('engine:restart', restoreBackup === true),
 };
 
 const bridge: MonolithBridge = {

@@ -1,5 +1,15 @@
 // Contrat du pont preload → renderer. Types uniquement (aucun code exécuté côté renderer).
 
+/** Moteur indisponible : arrêts répétés, démarrage impossible, ou processus qui tourne sans plus répondre. */
+export interface EngineProblem {
+  kind: 'stopped' | 'start' | 'unresponsive';
+  /** Code de sortie du dernier arrêt. */
+  code: number | null;
+  message: string | null;
+  /** Base illisible : dernière sauvegarde utilisable. */
+  backup: { name: string; createdAt: string } | null;
+}
+
 export interface RendererInfo {
   platform: string;
   /** Barre de titre personnalisée active (contrôles natifs superposés). */
@@ -10,8 +20,8 @@ export interface RendererInfo {
   controlsWidth: number;
   isPackaged: boolean;
   locale: string;
-  /** Moteur arrêté et plus relancé automatiquement (code de sortie du dernier arrêt) ; null s'il tourne. */
-  engineFailed: { code: number | null } | null;
+  /** Moteur indisponible ; null s'il répond. */
+  engineProblem: EngineProblem | null;
 }
 
 export interface BrowserTabInfo {
@@ -97,10 +107,12 @@ export interface HostApi {
     onState(listener: (state: BrowserStateInfo) => void): () => void;
   };
   onEngineRestarted(listener: () => void): () => void;
-  /** Moteur arrêté plusieurs fois de suite et plus relancé automatiquement (code de sortie). */
-  onEngineFailed(listener: (code: number | null) => void): () => void;
-  /** Relance du moteur demandée par l'utilisateur. */
-  restartEngine(): Promise<boolean>;
+  /** Moteur arrêté : les appels en cours n'auront pas de réponse ; ceux qui suivent attendent sa relance. */
+  onEngineLost(listener: () => void): () => void;
+  /** Moteur indisponible (null : il répond de nouveau). */
+  onEngineProblem(listener: (problem: EngineProblem | null) => void): () => void;
+  /** Relance du moteur demandée par l'utilisateur ; `restoreBackup` : à partir de la sauvegarde proposée. */
+  restartEngine(restoreBackup?: boolean): Promise<boolean>;
 }
 
 export interface EngineBridge {

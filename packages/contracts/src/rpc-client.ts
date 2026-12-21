@@ -46,7 +46,7 @@ export function createRpcClient(transport: ClientTransport): HarnessClient {
   transport.onReset?.(() => {
     const lost = [...pending.values()];
     pending.clear();
-    for (const p of lost) p.reject(new HarnessError('unavailable', 'Le moteur a redémarré pendant l’appel. Réessayez.'));
+    for (const p of lost) p.reject(new HarnessError('unavailable', 'Le moteur s’est arrêté pendant l’appel. Réessayez.'));
   });
 
   return {

@@ -1,5 +1,6 @@
 import {
   HarnessError,
+  type AttachmentRef,
   type GenerationSnapshot,
   type Id,
   type Message,
@@ -39,17 +40,50 @@ export function searchableText(parts: MessagePart[]): string {
     .join('\n');
 }
 
+/** Dernier état enregistré d'un élément : un texte grandit sur place, le reste est remplacé par un nouvel objet. */
+interface SavedPart {
+  part: MessagePart;
+  length: number;
+}
+/** Sans effet si le message a été supprimé entre-temps (conversation supprimée pendant la réponse). */
+const SAVE_LIVE_PART =
+  'INSERT INTO message_live_parts (message_id, idx, part_json) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM messages WHERE id = ?) ON CONFLICT (message_id, idx) DO UPDATE SET part_json = excluded.part_json';
+const partLength = (p: MessagePart): number => (p.type === 'text' || p.type === 'reasoning' ? p.text.length : 0);
+
 export class MessageService {
+  /** Réponses en cours d'écriture : état enregistré de chaque élément. */
+  private readonly live = new Map<Id, SavedPart[]>();
+
   constructor(private readonly db: Database) {}
 
   list(conversationId: Id): Message[] {
-    return this.db.all<MessageRow>('SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq', conversationId).map(map);
+    return this.db.all<MessageRow>('SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq', conversationId).map((r) => map(this.withLiveParts(r)));
+  }
+
+  /** Pièces jointes de la conversation, sans décoder les réponses (relues à chaque appel d'outil). */
+  attachmentRefs(conversationId: Id): AttachmentRef[] {
+    return this.db
+      .all<{ parts_json: string }>("SELECT parts_json FROM messages WHERE conversation_id = ? AND role = 'user' ORDER BY seq", conversationId)
+      .flatMap((r) => (r.parts_json.includes('"attachment"') ? json<MessagePart[]>(r.parts_json, []).flatMap((p) => (p.type === 'attachment' ? [p.attachment] : [])) : []));
+  }
+
+  /** Éléments enregistrés un par un d'une réponse en cours (ou interrompue) ; parts_json sinon. */
+  private withLiveParts<T extends { id: number; status?: string; parts_json: string }>(row: T): T {
+    if (row.status !== 'streaming') return row;
+    const parts = this.db.all<{ part_json: string }>('SELECT part_json FROM message_live_parts WHERE message_id = ? ORDER BY idx', row.id);
+    return parts.length ? { ...row, parts_json: `[${parts.map((p) => p.part_json).join(',')}]` } : row;
+  }
+
+  /** Contenu définitif écrit dans parts_json : les éléments enregistrés un par un ne servent plus. */
+  private clearLive(id: Id): void {
+    this.live.delete(id);
+    this.db.run('DELETE FROM message_live_parts WHERE message_id = ?', id);
   }
 
   get(id: Id): Message {
     const row = this.db.get<MessageRow>('SELECT * FROM messages WHERE id = ?', id);
     if (!row) throw new HarnessError('not_found', `Message ${id} introuvable`);
-    return map(row);
+    return map(this.withLiveParts(row));
   }
 
   create(input: {
@@ -99,11 +133,12 @@ export class MessageService {
   /** Message local correspondant à un message du serveur. */
   findRemote(conversationId: Id, remoteId: number): Message | null {
     const row = this.db.get<MessageRow>("SELECT * FROM messages WHERE conversation_id = ? AND json_extract(meta_json, '$.remoteId') = ?", conversationId, remoteId);
-    return row ? map(row) : null;
+    return row ? map(this.withLiveParts(row)) : null;
   }
 
   /** Copie d'un participant : contenu et état d'un message reçu du serveur. */
   replaceRemote(id: Id, parts: MessagePart[], status: MessageStatus): Message {
+    this.clearLive(id);
     this.db.run('UPDATE messages SET parts_json = ?, text = ?, status = ?, completed_at = COALESCE(completed_at, ?) WHERE id = ?', JSON.stringify(parts), searchableText(parts), status, status === 'streaming' ? null : now(), id);
     return this.get(id);
   }
@@ -115,6 +150,10 @@ export class MessageService {
 
   /** Copie les messages de rang ≤ upToSeq (tous si null) vers une autre conversation (bifurcation). */
   copyTo(sourceId: Id, targetId: Id, upToSeq: number | null): number {
+    // Réponse en cours dans la conversation d'origine : son contenu actuel est copié.
+    for (const row of this.db.all<MessageRow>("SELECT * FROM messages WHERE conversation_id = ? AND status = 'streaming'", sourceId)) {
+      this.db.run('UPDATE messages SET parts_json = ? WHERE id = ?', this.withLiveParts(row).parts_json, row.id);
+    }
     return this.db.run(
       'INSERT INTO messages (conversation_id, seq, role, status, parts_json, text, snapshot_json, usage_json, error_json, meta_json, created_at, completed_at, duration_ms, first_token_ms) ' +
         "SELECT ?, seq, role, CASE status WHEN 'streaming' THEN 'interrupted' ELSE status END, parts_json, text, snapshot_json, usage_json, error_json, meta_json, created_at, completed_at, duration_ms, first_token_ms " +
@@ -131,15 +170,48 @@ export class MessageService {
     return this.db.run('DELETE FROM messages WHERE conversation_id = ? AND seq >= ?', conversationId, seq).changes;
   }
 
-  /** Persistance intermédiaire pendant le streaming (sans mise à jour de l'index plein texte). */
-  saveParts(id: Id, parts: MessagePart[]): void {
+  /** Remplace le contenu d'un message (action déclenchée…), le plus souvent terminé. */
+  replaceParts(id: Id, parts: MessagePart[]): void {
+    if (this.live.has(id)) return this.saveParts(id, parts);
     this.db.run('UPDATE messages SET parts_json = ? WHERE id = ?', JSON.stringify(parts), id);
+  }
+
+  /**
+   * Persistance intermédiaire pendant le streaming (sans mise à jour de l'index plein texte). Seuls les
+   * éléments nouveaux ou modifiés sont écrits : réécrire toute la réponse à chaque outil bloquait le
+   * moteur de plus en plus longtemps au fil d'une longue réponse d'agent.
+   */
+  saveParts(id: Id, parts: MessagePart[]): void {
+    const saved = this.live.get(id);
+    const changed: number[] = [];
+    parts.forEach((p, i) => {
+      const s = saved?.[i];
+      if (!s || s.part !== p || s.length !== partLength(p)) changed.push(i);
+    });
+    const shrunk = !saved || saved.length > parts.length;
+    if (!changed.length && !shrunk) return;
+    this.db.transaction(() => {
+      if (shrunk) this.db.run('DELETE FROM message_live_parts WHERE message_id = ? AND idx >= ?', id, saved ? parts.length : 0);
+      for (const i of changed) this.db.run(SAVE_LIVE_PART, id, i, JSON.stringify(parts[i]), id);
+    });
+    const next = saved ?? [];
+    next.length = parts.length;
+    for (const i of changed) next[i] = { part: parts[i]!, length: partLength(parts[i]!) };
+    this.live.set(id, next);
   }
 
   finish(
     id: Id,
     result: { status: MessageStatus; parts: MessagePart[]; usage: MessageUsage | null; error: MessageError | null; durationMs: number; firstTokenMs: number | null },
   ): Message {
+    this.db.transaction(() => {
+      this.finishRow(id, result);
+      this.clearLive(id);
+    });
+    return this.get(id);
+  }
+
+  private finishRow(id: Id, result: Parameters<MessageService['finish']>[1]): void {
     this.db.run(
       'UPDATE messages SET status = ?, parts_json = ?, text = ?, usage_json = ?, error_json = ?, completed_at = ?, duration_ms = ?, first_token_ms = ? WHERE id = ?',
       result.status,
@@ -152,7 +224,6 @@ export class MessageService {
       result.firstTokenMs === null ? null : Math.round(result.firstTokenMs),
       id,
     );
-    return this.get(id);
   }
 
   /**
@@ -161,9 +232,10 @@ export class MessageService {
    */
   recoverInterrupted(): number {
     // Appels d'outils restés en cours : marqués interrompus (effet incertain), jamais rejoués.
-    for (const row of this.db.all<{ id: number; parts_json: string }>("SELECT id, parts_json FROM messages WHERE status = 'streaming'")) {
+    for (const stored of this.db.all<{ id: number; status: string; parts_json: string }>("SELECT id, status, parts_json FROM messages WHERE status = 'streaming'")) {
+      const row = this.withLiveParts(stored);
       const parts = json<MessagePart[]>(row.parts_json, []);
-      let changed = false;
+      let changed = row !== stored;
       for (const p of parts) {
         if (p.type === 'tool' && ['pending', 'awaiting_permission', 'running'].includes(p.call.status)) {
           p.call.status = p.call.status === 'running' ? 'interrupted' : 'cancelled';
@@ -171,7 +243,11 @@ export class MessageService {
           changed = true;
         }
       }
-      if (changed) this.db.run('UPDATE messages SET parts_json = ? WHERE id = ?', JSON.stringify(parts), row.id);
+      if (changed)
+        this.db.transaction(() => {
+          this.db.run('UPDATE messages SET parts_json = ?, text = ? WHERE id = ?', JSON.stringify(parts), searchableText(parts), row.id);
+          this.clearLive(row.id);
+        });
     }
     return this.db.run(
       "UPDATE messages SET status = 'interrupted', completed_at = ?, error_json = ? WHERE status = 'streaming'",

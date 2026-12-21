@@ -2,6 +2,24 @@
 
 Chaque mesure indique ses conditions. Elles décrivent la configuration de référence, pas une garantie sur tous les systèmes. Protocole reproductible : `npm run build` puis `npm run quality` ou `npm run perf` (voir plus bas).
 
+## 2026-12-21 — moteur seul, protocole `npm run perf:engine`
+
+Conditions : conteneur Linux (4 cœurs, Node 22), moteur sans interface, faux fournisseur local ; chaque agent lit un fichier d'environ 16 Ko par tour. Le retard est celui de la boucle d'événements du moteur : pendant ce temps, l'application ne reçoit aucune réponse.
+
+| Mesure | Avant (3.0.0-alpha.52) | Après |
+| --- | --- | --- |
+| 1 agent, 100 outils : durée | 4,9 s | 1,4 s |
+| 1 agent, 100 outils : enregistrement des réponses | 2,9 s | 0,03 s |
+| 1 agent, 100 outils : retard max | 102 ms | 33 ms |
+| 6 agents, 60 outils chacun : durée | 11,2 s | 3,4 s |
+| 6 agents, 60 outils chacun : enregistrement | 6,6 s | 0,10 s |
+| 6 agents, 60 outils chacun : retard max | 271 ms | 50 ms |
+| Sauvegarde d'une base de 600 Mo : retard max | 668 ms | 238 ms |
+
+Ce qui a changé : une réponse en cours est enregistrée élément par élément (table `message_live_parts`), et écrite en entier une seule fois à la fin ; les pièces jointes sont lues sans décoder les réponses ; les recherches de fichiers tournent dans un thread séparé.
+
+Limites : une seule configuration ; `messages.list` renvoie toujours tout le contenu d'une conversation à l'ouverture (65 Mo et environ 0,2 s de blocage pour 2 000 outils).
+
 ## 2026-12-05 — longues conversations d'agent, protocole `npm run perf`
 
 Conditions : conteneur Linux (Electron 44.9.3 sous Xvfb, rendu logiciel), bundles de production (`npm run build`), profil isolé créé par `scripts/seed-perf.ts` : une conversation d'agent de 60 échanges et 2 550 appels d'outils (réflexion, outils, Markdown avec code), 400 conversations dans la barre latérale, 6 conversations en génération simultanée sur un faux fournisseur local (900 caractères par seconde chacune). Fenêtre 1280 × 820. Une « tâche longue » est un blocage du thread d'interface de plus de 50 ms. Les valeurs absolues dépendent de la machine : c'est l'écart avant/après, mesuré avec le même script, qui compte.

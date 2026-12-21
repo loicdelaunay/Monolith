@@ -29,6 +29,8 @@ Les paquets internes sont consommés en source TypeScript et regroupés par les 
 | `npm run gui:build` | Build de test : un seul dossier `artifacts/GUI` avec `Monolith.exe`, données de test conservées. |
 | `npm run dist:win` / `npm run dist:linux` | Paquets de distribution dans `release/` (zip portable + installateur NSIS / AppImage, tar.gz, deb). |
 | `npm run quality` | Après `npm run build` : audit d'accessibilité axe-core (WCAG 2.1 A/AA) et mesures de performance sur la fenêtre réelle, profil de démonstration temporaire → `artifacts/quality/report.json`. `-- --strict` échoue sur une violation grave. |
+| `npm run check:app` | Après `npm run build` : application réelle avec un faux fournisseur — message, outil d'agent, puis moteur tué, gelé, arrêts répétés et base illisible. Exécuté par la CI sous Windows et Linux ; captures dans `artifacts/app-check`. |
+| `npm run perf:engine` | Moteur seul, agents en parallèle : temps d'enregistrement et retard de la boucle d'événements. |
 | `npm run licenses` | Inventaire des licences embarquées → `THIRD-PARTY-LICENSES.txt`, `docs/LICENSES.md`. Échoue sur une licence non compatible. |
 | `npm run version:sync -- <x.y.z>` | Aligne la version de GUI, CLI et moteur. |
 | `npm run release:prepare -- <dossier>` | Vérifie l'absence de données utilisateur et écrit `SHA256SUMS.txt`. |

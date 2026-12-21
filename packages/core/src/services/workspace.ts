@@ -2,7 +2,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { HarnessError, type FileContent, type FileEntry, type FileReference } from '@monolith/contracts';
 import type { ResourceScope } from '../tools/scope.ts';
-import { isBinary, SKIP_DIRS, walk } from '../tools/files.ts';
+import { isBinary, SKIP_DIRS } from '../tools/files.ts';
+import { grepFiles, walkFiles } from '../tools/file-search.ts';
 import { sniffImage } from './attachments.ts';
 
 const MAX_PREVIEW_TEXT = 2 * 1024 * 1024;
@@ -85,33 +86,21 @@ export class WorkspaceFiles {
     });
   }
 
-  search(scope: ResourceScope, query: string, content: boolean): { display: string; path: string; line: number | null; text: string | null }[] {
+  async search(scope: ResourceScope, query: string, content: boolean): Promise<{ display: string; path: string; line: number | null; text: string | null }[]> {
     const q = query.trim();
     if (!q) return [];
     const out: { display: string; path: string; line: number | null; text: string | null }[] = [];
     const lower = q.toLowerCase();
     for (const root of scope.roots) {
-      for (const rel of walk(root, { max: 20_000 }).paths) {
-        if (out.length >= 300) return out;
-        const full = join(root, rel);
-        if (!content) {
-          if (rel.toLowerCase().includes(lower)) out.push({ display: scope.display(full), path: full, line: null, text: null });
-          continue;
+      if (out.length >= 300) break;
+      if (content) {
+        const { hits } = await grepFiles(root, q, { maxHits: 300 - out.length, maxFileBytes: 1024 * 1024, maxLineChars: 200 });
+        for (const h of hits) out.push({ display: scope.display(join(root, h.path)), path: join(root, h.path), line: h.line, text: h.text });
+      } else {
+        for (const rel of (await walkFiles(root, { max: 20_000 })).paths) {
+          if (out.length >= 300) break;
+          if (rel.toLowerCase().includes(lower)) out.push({ display: scope.display(join(root, rel)), path: join(root, rel), line: null, text: null });
         }
-        let buf: Buffer;
-        try {
-          if (statSync(full).size > 1024 * 1024) continue;
-          buf = readFileSync(full);
-        } catch {
-          continue;
-        }
-        if (isBinary(buf)) continue;
-        buf
-          .toString('utf8')
-          .split(/\r?\n/)
-          .forEach((text, i) => {
-            if (out.length < 300 && text.toLowerCase().includes(lower)) out.push({ display: scope.display(full), path: full, line: i + 1, text: text.slice(0, 200) });
-          });
       }
     }
     return out;

@@ -1,10 +1,11 @@
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { arch, hostname, platform, release } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { ActionProposal, FileChange, PlanItem, Question, QuestionAnswer, ToolDisplay } from '@monolith/contracts';
 import type { ToolContext, ToolDefinition, ToolResult } from './types.ts';
 import { bool, limit, LINE_RANGE, num, readLines, str } from './types.ts';
-import { applyChanges, currentContent, isBinary, readText, replaceInText, walk } from './files.ts';
+import { applyChanges, currentContent, readText, replaceInText } from './files.ts';
+import { grepFiles, walkFiles } from './file-search.ts';
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
@@ -117,7 +118,7 @@ const sourcesTools: ToolDefinition[] = [
     async execute(args, ctx) {
       const dir = ctx.scope.resolve(args.path ?? '.');
       const max = Math.min(2000, num(args, 'max', 400));
-      const { paths, truncated } = bool(args, 'recursive', true) ? walk(dir, { max, includeDirs: true }) : walk(dir, { max, includeDirs: true, pattern: '*' });
+      const { paths, truncated } = await walkFiles(dir, { max, includeDirs: true, recursive: bool(args, 'recursive', true), signal: ctx.signal });
       const roots = ctx.scope.roots.length > 1 ? `Racines accessibles : ${ctx.scope.roots.join(', ')}\n` : '';
       return {
         display: { kind: 'list', title: ctx.scope.display(dir), items: paths, truncated },
@@ -156,7 +157,7 @@ const sourcesTools: ToolDefinition[] = [
     target: (a, ctx) => ({ label: str(a, 'pattern', false), resources: pathTarget({ path: a.path ?? '.' }, ctx).resources }),
     async execute(args, ctx) {
       const dir = ctx.scope.resolve(args.path ?? '.');
-      const { paths, truncated } = walk(dir, { pattern: str(args, 'pattern'), max: 1000 });
+      const { paths, truncated } = await walkFiles(dir, { pattern: str(args, 'pattern'), max: 1000, signal: ctx.signal });
       return { display: { kind: 'list', title: str(args, 'pattern'), items: paths, truncated }, result: `${paths.length} fichier(s)${truncated ? ' (liste tronquée)' : ''} :\n${paths.join('\n')}` };
     },
   },
@@ -177,28 +178,9 @@ const sourcesTools: ToolDefinition[] = [
         throw new Error(`Expression régulière invalide : ${(e as Error).message}`);
       }
       const max = Math.min(1000, num(args, 'max', 200));
-      const files = walk(dir, { pattern: typeof args.glob === 'string' ? args.glob : undefined, max: 20_000 }).paths;
-      const hits: string[] = [];
-      let scanned = 0;
-      for (const rel of files) {
-        if (ctx.signal.aborted || hits.length >= max) break;
-        const full = `${dir}/${rel}`;
-        let buf: Buffer;
-        try {
-          if (statSync(full).size > 2 * 1024 * 1024) continue;
-          buf = readFileSync(full);
-        } catch {
-          continue;
-        }
-        if (isBinary(buf)) continue;
-        scanned++;
-        buf
-          .toString('utf8')
-          .split(/\r?\n/)
-          .forEach((line, i) => {
-            if (hits.length < max && re.test(line)) hits.push(`${rel}:${i + 1}: ${line.length > 300 ? `${line.slice(0, 300)}…` : line}`);
-          });
-      }
+      const r = await grepFiles(dir, re, { glob: typeof args.glob === 'string' ? args.glob : undefined, maxHits: max, signal: ctx.signal });
+      const { scanned } = r;
+      const hits = r.hits.map((h) => `${h.path}:${h.line}: ${h.text}`);
       return {
         display: { kind: 'list', title: str(args, 'pattern'), items: hits, truncated: hits.length >= max },
         result: limit(`${hits.length} occurrence(s) dans ${scanned} fichier(s) analysé(s)${hits.length >= max ? ' (limite atteinte)' : ''} :\n${hits.join('\n')}`, ctx.settings.agent.maxResultChars),

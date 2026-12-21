@@ -79,7 +79,10 @@ function flushDraft() {
   if (!pendingDraft) return;
   const d = pendingDraft;
   pendingDraft = null;
-  void api.call('conversations.saveDraft', { id: d.id, draft: d.draft, attachmentIds: d.attachmentIds }).catch(() => undefined);
+  void api.call('conversations.saveDraft', { id: d.id, draft: d.draft, attachmentIds: d.attachmentIds }).catch(() => {
+    // Moteur arrêté pendant l'enregistrement : le brouillon affiché est réenregistré, pas remplacé par l'ancien.
+    if (!pendingDraft && props.conversation.id === d.id && text.value === d.draft) scheduleDraft();
+  });
   const c = store.conversations.get(d.id);
   if (c) {
     c.draft = d.draft;
@@ -115,7 +118,8 @@ watch(
 watch(
   () => [props.conversation.draft, props.conversation.draftAttachments.map((a) => a.id).join(',')] as const,
   () => {
-    if (pendingDraft) return;
+    // Envoi en cours : le texte affiché reste, même si le moteur redémarre pendant l'envoi.
+    if (pendingDraft || sending.value) return;
     if (props.conversation.draft !== text.value || props.conversation.draftAttachments.length !== attachments.value.length) loadDraft();
   },
 );
@@ -188,6 +192,8 @@ async function send(mode: 'send' | 'queue' | 'steer' = generating.value ? 'queue
   } catch (e) {
     const code = errorCode(e);
     toast.add({ severity: 'error', summary: t('chat.sendFailed'), detail: `${te(`errors.${code}`) ? t(`errors.${code}`) + ' — ' : ''}${errorMessage(e)}`, life: 7000 });
+    // Message non envoyé : gardé comme brouillon (un moteur relancé recharge la conversation).
+    if (here()) scheduleDraft();
     // Conversation quittée entre-temps : le message non envoyé reste son brouillon.
     const c = store.conversations.get(id);
     if (!here() && c) {

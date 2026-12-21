@@ -89,7 +89,7 @@ data/
     models/                  # modèles locaux, embeddings
     sandboxes/<job>/
     logs/
-    backups/                 # sauvegardes automatiques avant migration
+    backups/                 # sauvegardes : quotidiennes, manuelles, avant migration
 ```
 
 * **SQLite** : `node:sqlite` (synchrone, dans le processus moteur). WAL, `foreign_keys=ON`, `busy_timeout`. Migrations numérotées, appliquées en transaction, **somme SHA-256 de chaque migration enregistrée** et vérifiée au démarrage ; sauvegarde (`VACUUM INTO`) avant toute migration. Une base plus récente que l'application est ouverte en lecture seule avec avertissement, jamais rétrogradée.

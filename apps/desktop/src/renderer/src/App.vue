@@ -88,10 +88,10 @@ watch(
 // ---------- Moteur arrêté trop souvent : relance à la demande ----------
 const restarting = ref(false);
 const restartFailed = ref(false);
-async function restartEngine() {
+async function restartEngine(restoreBackup = false) {
   restarting.value = true;
   restartFailed.value = false;
-  const ok = await host.restartEngine().catch(() => false);
+  const ok = await host.restartEngine(restoreBackup).catch(() => false);
   restarting.value = false;
   restartFailed.value = !ok;
 }
@@ -218,13 +218,19 @@ onBeforeUnmount(() => {
     <FileContextMenu />
     <DiagramViewer />
     <SubagentGraph v-if="store.ready && swarmWindow === null && uiState.subagentGraph !== null" :root-id="uiState.subagentGraph" mode="dialog" />
-    <div v-if="store.engineFailed" class="mh-engine-failed" role="alertdialog" aria-modal="true" aria-labelledby="engine-failed-title" aria-describedby="engine-failed-body">
+    <div v-if="store.engineProblem" class="mh-engine-failed" role="alertdialog" aria-modal="true" aria-labelledby="engine-failed-title" aria-describedby="engine-failed-body">
       <div class="box">
         <i class="pi pi-exclamation-triangle" />
-        <strong id="engine-failed-title">{{ t('app.engineFailedTitle') }}</strong>
-        <p id="engine-failed-body">{{ t('app.engineFailedBody', { code: store.engineFailed.code !== null ? t('app.engineFailedCode', { code: store.engineFailed.code }) : '' }) }}</p>
-        <Button :label="t('app.engineRestart')" icon="pi pi-refresh" :loading="restarting" autofocus @click="restartEngine" />
-        <p v-if="restartFailed" class="mh-hint" role="alert">{{ t('app.engineRestartFailed') }}</p>
+        <strong id="engine-failed-title">{{ t(`app.engineProblem.${store.engineProblem.kind}.title`) }}</strong>
+        <p id="engine-failed-body">{{ t(`app.engineProblem.${store.engineProblem.kind}.body`, { code: store.engineProblem.code ?? '?' }) }}</p>
+        <p v-if="store.engineProblem.message" class="mh-hint">{{ store.engineProblem.message }}</p>
+        <template v-if="store.engineProblem.backup">
+          <p>{{ t('app.engineProblem.backup', { date: new Date(store.engineProblem.backup.createdAt).toLocaleString() }) }}</p>
+          <Button :label="t('app.engineProblem.restore')" icon="pi pi-history" :loading="restarting" autofocus @click="restartEngine(true)" />
+          <Button :label="t('app.engineRestart')" icon="pi pi-refresh" severity="secondary" outlined :disabled="restarting" @click="restartEngine()" />
+        </template>
+        <Button v-else :label="t('app.engineRestart')" icon="pi pi-refresh" :loading="restarting" autofocus @click="restartEngine()" />
+        <p v-if="restartFailed && !store.engineProblem.backup" class="mh-hint" role="alert">{{ t('app.engineRestartFailed') }}</p>
       </div>
     </div>
   </div>

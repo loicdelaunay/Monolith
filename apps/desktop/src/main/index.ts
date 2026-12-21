@@ -5,12 +5,12 @@ import { applyLaunch, readLaunch, writeLaunch } from './launch.ts';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { EngineHost } from './engine-host.ts';
+import { EngineHost, EngineStartError } from './engine-host.ts';
 import { BrowserManager } from './browser.ts';
 import { installUpdate, runPendingUpdate } from './updater.ts';
 import { WIDGET_SCHEME, widgetResponse } from './widget-frame.ts';
 import { MEDIA_SCHEME, MediaRenderer, type MediaRenderParams } from './media.ts';
-import type { RendererInfo } from '../shared/bridge.ts';
+import type { EngineProblem, RendererInfo } from '../shared/bridge.ts';
 
 const TITLE_BAR_HEIGHT = 40;
 const isDev = !app.isPackaged;
@@ -218,6 +218,35 @@ function createWindow(): BrowserWindow {
 
 let customTitleBarActive = false;
 
+/** Premier démarrage du moteur ; base illisible : la dernière sauvegarde utilisable est proposée. */
+async function startEngine(): Promise<boolean> {
+  for (;;) {
+    try {
+      await engine.start();
+      return true;
+    } catch (error) {
+      const backup = error instanceof EngineStartError ? error.backup : null;
+      const message = `Le moteur n’a pas pu démarrer :\n${error instanceof Error ? error.message : String(error)}`;
+      if (!backup) {
+        dialog.showErrorBox('Monolith Harness', message);
+        return false;
+      }
+      const { response } = await dialog.showMessageBox({
+        type: 'error',
+        title: 'Monolith Harness',
+        message,
+        detail: `La sauvegarde du ${new Date(backup.createdAt).toLocaleString(app.getLocale())} peut la remplacer. Ce qui a été écrit depuis sera perdu ; le fichier actuel est conservé dans le dossier des sauvegardes.`,
+        buttons: ['Restaurer cette sauvegarde', 'Quitter'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (response !== 0) return false;
+      engine.requestRestore(backup);
+    }
+  }
+}
+
 /**
  * Test visuel sur la fenêtre réelle : capture PNG après chargement, puis fermeture.
  * Activé uniquement par variables d'environnement (scripts de test), jamais par l'interface.
@@ -343,10 +372,10 @@ function registerIpc(): void {
     mainWindow.webContents.send('app:open-conversation', conversationId);
     return true;
   });
-  ipcMain.handle('engine:restart', async (event) => {
+  ipcMain.handle('engine:restart', async (event, restoreBackup: unknown) => {
     if (!fromOurWindow(event)) return false;
     try {
-      await engine.restart();
+      await engine.restart(restoreBackup === true);
       return true;
     } catch {
       return false;
@@ -363,7 +392,7 @@ function registerIpc(): void {
       controlsWidth: customTitleBarActive ? 138 : 0,
       isPackaged: app.isPackaged,
       locale: app.getLocale(),
-      engineFailed: engine.failed ? { code: engine.lastExit } : null,
+      engineProblem: engine.problem,
     };
   });
   ipcMain.handle('host:pickDirectory', async (event, title: unknown) => {
@@ -507,17 +536,11 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler((wc, permission, _origin, details) => permission === 'media' && (details as { mediaType?: string }).mediaType === 'audio' && ourContents(wc));
     protocol.handle(WIDGET_SCHEME, (request) => widgetResponse(request.url));
     registerIpc();
-    // Moteur arrêté trop souvent : chaque fenêtre l'affiche et propose de le relancer.
-    engine.on('failed', (code: number | null) => {
-      for (const w of [mainWindow, ...toolWindows.values()]) if (w && !w.isDestroyed()) w.webContents.send('engine:failed', code);
+    // Moteur indisponible (arrêté, relance impossible, bloqué) : chaque fenêtre l'affiche et propose de le relancer.
+    engine.on('problem', (problem: EngineProblem | null) => {
+      for (const w of [mainWindow, ...toolWindows.values()]) if (w && !w.isDestroyed()) w.webContents.send('engine:problem', problem);
     });
-    try {
-      await engine.start();
-    } catch (error) {
-      dialog.showErrorBox('Monolith Harness', `Le moteur n’a pas pu démarrer :\n${error instanceof Error ? error.message : String(error)}`);
-      app.quit();
-      return;
-    }
+    if (!(await startEngine())) return void app.quit();
     mainWindow = createWindow();
     mainWindow.on('closed', () => {
       mainWindow = null;
