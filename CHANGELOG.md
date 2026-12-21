@@ -2,7 +2,7 @@
 
 Toutes les modifications visibles sont listées ici, de la plus récente à la plus ancienne. Versions alignées pour l'interface desktop, le CLI et le serveur.
 
-## Non publié
+## 3.0.0-alpha.53 — 2026-12-21
 
 - **Un moteur en panne ne laisse plus l'application muette.** Trois cas sont maintenant affichés, avec un bouton pour relancer :
   - moteur bloqué : il tourne mais ne répond plus depuis une quinzaine de secondes (le message disparaît s'il répond de nouveau) ;
